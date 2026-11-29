@@ -2,14 +2,15 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { start } from "../src/session.ts";
-import type { ProgressSummary, ReviewAction, ReviewProgress, SessionResult } from "../src/progression.ts";
-import type { Deck } from "./library.ts";
+import type { ConceptSummary, ProgressSummary, ReviewAction, ReviewProgress, SessionResult } from "../src/progression.ts";
+import type { CourseConcepts, Deck } from "./library.ts";
 
 type Rating = "known" | "again";
 
 type State = {
   queue: readonly number[];
   ratings: (Rating | null)[];
+  ratingsAt?: Record<number, number>;
   sessions: number;
   firstMastery: number | null;
   session?: SessionResult;
@@ -17,6 +18,7 @@ type State = {
   last: {
     card: number; previous: Rating | null; finished: boolean;
     session?: SessionResult; previousSession?: SessionResult | null;
+    previousRatedAt?: number;
   } | null;
 };
 
@@ -78,6 +80,10 @@ function advance(deck: Deck, state: State, action: ReviewAction): boolean {
     if (!last) return false;
     state.ratings[last.card] = last.previous;
     state.session = last.session;
+    if (state.ratingsAt) {
+      if (last.previousRatedAt === undefined) delete state.ratingsAt[last.card];
+      else state.ratingsAt[last.card] = last.previousRatedAt;
+    }
     if (last.finished) {
       if (state.firstMastery === state.sessions) state.firstMastery = null;
       state.sessions--;
@@ -97,8 +103,10 @@ function advance(deck: Deck, state: State, action: ReviewAction): boolean {
   state.last = {
     card, previous: state.ratings[card]!, finished,
     session: state.session, previousSession: state.lastSession,
+    previousRatedAt: state.ratingsAt?.[card],
   };
   state.ratings[card] = action;
+  (state.ratingsAt ??= {})[card] = Date.now();
   if (state.session && action === "known") state.session = { ...state.session, known: state.session.known + 1 };
   if (finished) {
     state.sessions++;
@@ -166,6 +174,27 @@ export function openProgress(dataDir: string) {
     summary(account: string, course: string, deck: Deck): ProgressSummary | null {
       const record = load(account, course, deck);
       return record && summarize(deck, record.state);
+    },
+    concepts(account: string, course: string, { overview, groups }: CourseConcepts): ConceptSummary[] {
+      const overall = load(account, course, overview)?.state;
+      const chapters = new Map<Deck, State | undefined>();
+      return groups.map(({ id, title, cards }) => {
+        let mastered = 0;
+        const difficulties: string[] = [];
+        for (const { deck, index, overviewIndex } of cards) {
+          if (!chapters.has(deck)) chapters.set(deck, load(account, course, deck)?.state);
+          const chapter = chapters.get(deck);
+          const chapterRating = chapter?.ratings[index];
+          const overallRating = overall?.ratings[overviewIndex];
+          const chapterDate = chapter?.ratingsAt?.[index] ?? 0;
+          const overallDate = overall?.ratingsAt?.[overviewIndex] ?? 0;
+          // Historical answers have no dates. A chapter answer takes precedence when dates tie.
+          const rating = !chapterRating || (overallRating && overallDate > chapterDate) ? overallRating : chapterRating;
+          if (rating === "known") mastered++;
+          if (rating === "again") difficulties.push(deck.cards[index]!.question);
+        }
+        return { id, title, mastered, total: cards.length, difficulties };
+      });
     },
     review(account: string, course: string, deck: Deck, command?: { action: ReviewAction; revision: number }):
       { progress: ReviewProgress | null; conflict: boolean } {

@@ -1,3 +1,4 @@
+import { createHash } from "node:crypto";
 import { expect, test, type Page } from "@playwright/test";
 import { once } from "node:events";
 import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
@@ -405,4 +406,84 @@ test("la dernière séance sur une carte a le même résultat exact côté élè
   } finally {
     await teacherContext.close();
   }
+});
+
+test("la vue par notion est partagée et déduplique les réponses du paquet global", async ({ page, browser }, info) => {
+  await stopServer();
+  const deckFile = join(dataDir, "supports", "balises.json");
+  const cards = JSON.parse(await readFile(deckFile, "utf8"));
+  const introduction = { question: "Question du chapitre 0", answer: "Introduction fictive" };
+  await writeFile(join(dataDir, "supports", "global.json"), JSON.stringify([...cards, introduction]));
+  await writeFile(join(dataDir, "supports", "intro.json"), JSON.stringify([introduction]));
+  await writeFile(join(dataDir, "concepts.json"), JSON.stringify({
+    overviewDeck: "complete",
+    concepts: [{ id: "navigation", title: "Reconnaître les balises" }],
+    chapters: { balises: {
+      fingerprint: createHash("sha256").update(JSON.stringify(cards)).digest("hex"),
+      ids: ["navigation", "navigation"],
+    } },
+  }));
+  const manifestPath = join(dataDir, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.courses[0].conceptsFile = "concepts.json";
+  manifest.courses[0].decks.find((deck: { id: string }) => deck.id === "complete").file = "supports/global.json";
+  manifest.courses[0].decks.push({ id: "intro", title: "Chapitre 0", file: "supports/intro.json" });
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await startServer();
+
+  const reportPath = "/portal/#/progression/cours/dirigeables";
+  const reportApi = "/api/progress?course=dirigeables";
+  const overviewPath = "/api/courses/dirigeables/progress/complete";
+  await signIn(page, student, reportPath);
+  const send = async (actions: ReviewAction[], path: string, revision = 0) => {
+    for (const [offset, action] of actions.entries()) {
+      expect((await command(page, action, revision + offset, path)).status()).toBe(200);
+    }
+  };
+  await send(["ordered", "again", "known", "again"], overviewPath);
+  const fromGlobal = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
+  expect(fromGlobal).toEqual([{
+    id: "navigation", title: "Reconnaître les balises", mastered: 1, total: 2, difficulties: [firstQuestion],
+  }]);
+  await send(["ordered", "known", "again"], reviewPath);
+
+  await stopServer();
+  const database = new DatabaseSync(join(dataDir, "progress", "progress.sqlite3"));
+  database.exec("UPDATE deck_progress SET state = json_remove(state, '$.ratingsAt', '$.last.previousRatedAt')");
+  database.close();
+  await startServer();
+  await signIn(page, student, reportPath);
+  const byChapter = page.getByRole("radio", { name: "Par chapitre" });
+  const byConcept = page.getByRole("radio", { name: "Par notion" });
+  await expect(byChapter).toBeChecked();
+  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toBeVisible();
+  await byConcept.check();
+  await expect(page.getByRole("heading", { name: "Reconnaître les balises" })).toBeVisible();
+  await expect(page.getByText("1 sur 2 · 50 %", { exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toHaveCount(0);
+  await page.getByText("À revoir (1)", { exact: true }).click();
+  await expect(page.getByText(secondQuestion, { exact: true })).toBeVisible();
+  await expect(page.getByText(introduction.question)).toHaveCount(0);
+
+  await send(["next", "again"], overviewPath, 4);
+  const newer = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
+  expect(newer[0]).toMatchObject({ mastered: 0, total: 2, difficulties: [firstQuestion, secondQuestion] });
+  const teacherContext = await browser.newContext(info.project.use);
+  try {
+    const teacherPage = await teacherContext.newPage();
+    await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
+    await teacherPage.getByRole("radio", { name: "Par notion" }).check();
+    await expect(teacherPage.getByText("0 sur 2 · 0 %", { exact: true })).toBeVisible();
+    const teacherApi = origin + "/api/progress/alice?course=dirigeables";
+    expect((await (await teacherPage.request.get(teacherApi)).json()).courses[0].concepts).toEqual(newer);
+  } finally {
+    await teacherContext.close();
+  }
+
+  await send(["undo"], overviewPath, 6);
+  const reverted = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
+  expect(reverted[0]).toMatchObject({ mastered: 1, total: 2, difficulties: [secondQuestion] });
+  await page.reload();
+  await expect(byChapter).toBeChecked();
+  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toBeVisible();
 });

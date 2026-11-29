@@ -319,7 +319,42 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
   if (overview.childElementCount && chapters.childElementCount) block.append(el("hr", "lite-deck-divider"));
   if (chapters.childElementCount) block.append(chapters);
   if (!course.decks.length) block.append(el("p", "", "Aucun paquet de flashcards pour ce cours."));
-  page.append(block);
+  if (course.concepts?.length) {
+    const notions = el("ul", "portal-list");
+    for (const concept of course.concepts) {
+      const item = el("li", "panel portal-item");
+      const percentage = Math.floor(concept.mastered * 100 / concept.total);
+      item.append(el("h2", "", concept.title),
+        el("p", "", `${concept.mastered} sur ${concept.total} · ${percentage} %`));
+      if (concept.difficulties.length) {
+        const details = el("details");
+        const questions = el("ul");
+        for (const question of concept.difficulties) questions.append(el("li", "", question));
+        details.append(el("summary", "", `À revoir (${concept.difficulties.length})`), questions);
+        item.append(details);
+      }
+      notions.append(item);
+    }
+    const modes = el("fieldset", "portal-progress-modes");
+    modes.append(el("legend", "", "Afficher la progression"));
+    const content = el("div");
+    content.append(block);
+    for (const [label, byChapter] of [["Par chapitre", true], ["Par notion", false]] as const) {
+      const option = el("label");
+      const radio = el("input");
+      radio.type = "radio";
+      radio.name = "progress-view";
+      radio.checked = byChapter;
+      radio.addEventListener("change", () => {
+        content.replaceChildren(byChapter ? block : notions);
+      });
+      option.append(radio, label);
+      modes.append(option);
+    }
+    page.append(modes, content);
+  } else {
+    page.append(block);
+  }
   replace(page, focus);
 }
 

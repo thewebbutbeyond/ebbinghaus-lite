@@ -7,11 +7,16 @@ import { isRecord, MAX_FILE_BYTES, parseDeck, type Card } from "../src/import.ts
 type Named = Readonly<{ id: string; title: string }>;
 type Document = Readonly<{ id: string; filename: string; bytes: Buffer }>;
 export type Deck = Named & { cards: readonly Card[]; fingerprint: string };
+export type CourseConcepts = {
+  overview: Deck;
+  groups: (Named & { cards: { deck: Deck; index: number; overviewIndex: number }[] })[];
+};
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = {
   summary: Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
   decks: ReadonlyMap<string, Deck>;
   documents: ReadonlyMap<string, Document>;
+  concepts?: CourseConcepts;
 };
 type Account = Readonly<{ id: string; displayName: string; role: "teacher" | "student"; passwordHash: string }>;
 type Library = {
@@ -81,6 +86,44 @@ async function privateFile(root: string, value: unknown, label: string): Promise
   }
 }
 
+async function loadConcepts(root: string, file: unknown, decks: ReadonlyMap<string, Deck>, label: string):
+    Promise<CourseConcepts> {
+  const path = await privateFile(root, file, label);
+  const data = record(JSON.parse(await readFile(path, "utf8")), label);
+  const overview = decks.get(id(data.overviewDeck, label));
+  if (!overview) return invalid(label + " : paquet de révision globale introuvable.");
+  const overviewPositions = new Map(overview.cards.map((card, index) => [JSON.stringify(card), index]));
+  if (overviewPositions.size !== overview.cards.length) return invalid(label + " : doublon dans la révision globale.");
+
+  const groups: CourseConcepts["groups"] = array(data.concepts, label).map(entry => ({
+    ...named(record(entry, label), label), cards: [],
+  }));
+  const byId = new Map(groups.map(group => [group.id, group]));
+  if (!groups.length || byId.size !== groups.length) return invalid(label + " : notions vides ou en double.");
+
+  const matched = new Set<number>();
+  for (const [deckId, input] of Object.entries(record(data.chapters, label))) {
+    const deck = decks.get(deckId);
+    const chapter = record(input, label);
+    if (!deck || deck === overview || deck.fingerprint !== chapter.fingerprint) {
+      return invalid(label + " : la source du classement a changé pour " + deckId + ".");
+    }
+    const ids = array(chapter.ids, label);
+    if (ids.length !== deck.cards.length) return invalid(label + " : classement incomplet pour " + deckId + ".");
+    for (const [index, card] of deck.cards.entries()) {
+      const group = byId.get(id(ids[index], label));
+      const overviewIndex = overviewPositions.get(JSON.stringify(card));
+      if (!group || overviewIndex === undefined || matched.has(overviewIndex)) {
+        return invalid(label + " : carte sans notion valide ou sans correspondance unique dans " + deckId + ".");
+      }
+      group.cards.push({ deck, index, overviewIndex });
+      matched.add(overviewIndex);
+    }
+  }
+  if (groups.some(group => !group.cards.length)) return invalid(label + " : notion sans carte.");
+  return { overview, groups };
+}
+
 async function loadCourse(root: string, entry: unknown): Promise<Course> {
   const value = record(entry, "cours");
   const course = named(value, "cours");
@@ -134,7 +177,9 @@ async function loadCourse(root: string, entry: unknown): Promise<Course> {
     if (!name.subject && !name.correction) invalid(label + ", sujet/corrigé " + name.id + " : aucun PDF.");
     summary.papers.push(name);
   }
-  return { summary, decks, documents };
+  const concepts = value.conceptsFile === undefined ? undefined
+    : await loadConcepts(root, value.conceptsFile, decks, label + ".conceptsFile");
+  return { summary, decks, documents, concepts };
 }
 
 export async function loadLibrary(dataDir: string): Promise<Library> {

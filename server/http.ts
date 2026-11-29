@@ -297,6 +297,7 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
         if (selected === null && !course.decks.size) continue;
         report.courses.push({
           id: courseId, title: course.summary.title,
+          concepts: course.concepts && progress.concepts(target, courseId, course.concepts),
           decks: [...course.decks.values()].map(deck => ({
             title: deck.title, summary: progress.summary(target, courseId, deck),
           })),

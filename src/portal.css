@@ -122,6 +122,21 @@
   padding: 1rem;
 }
 
+.portal-progress-modes {
+  border: 0;
+  display: flex;
+  flex-wrap: wrap;
+  gap: .5rem 1rem;
+  margin: 0;
+  padding: 0;
+}
+
+.portal-progress-modes label {
+  align-items: center;
+  display: flex;
+  gap: .4rem;
+}
+
 .portal-item h2,
 .portal-item h3 {
   font-size: 1rem;

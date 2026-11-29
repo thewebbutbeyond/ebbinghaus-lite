@@ -20,10 +20,19 @@ export type ReviewProgress = {
   summary: ProgressSummary;
 };
 
+export type ConceptSummary = {
+  id: string;
+  title: string;
+  mastered: number;
+  total: number;
+  difficulties: string[];
+};
+
 export type ProgressReport = {
   name: string;
   courses: {
     id: string; title: string;
     decks: { title: string; summary: ProgressSummary | null }[];
+    concepts?: ConceptSummary[];
   }[];
 };
