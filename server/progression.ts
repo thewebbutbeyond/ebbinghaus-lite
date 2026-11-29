@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { start } from "../src/session.ts";
-import type { ConceptSummary, ProgressSummary, ReviewAction, ReviewProgress, SessionResult } from "../src/progression.ts";
+import type { ConceptChapterSummary, ProgressSummary, ReviewAction, ReviewProgress, SessionResult } from "../src/progression.ts";
 import type { CourseConcepts, Deck } from "./library.ts";
 
 type Rating = "known" | "again";
@@ -175,25 +175,26 @@ export function openProgress(dataDir: string) {
       const record = load(account, course, deck);
       return record && summarize(deck, record.state);
     },
-    concepts(account: string, course: string, { overview, groups }: CourseConcepts): ConceptSummary[] {
+    conceptChapters(account: string, course: string, { overview, chapters }: CourseConcepts): ConceptChapterSummary[] {
       const overall = load(account, course, overview)?.state;
-      const chapters = new Map<Deck, State | undefined>();
-      return groups.map(({ id, title, cards }) => {
-        let mastered = 0;
-        const difficulties: string[] = [];
-        for (const { deck, index, overviewIndex } of cards) {
-          if (!chapters.has(deck)) chapters.set(deck, load(account, course, deck)?.state);
-          const chapter = chapters.get(deck);
-          const chapterRating = chapter?.ratings[index];
-          const overallRating = overall?.ratings[overviewIndex];
-          const chapterDate = chapter?.ratingsAt?.[index] ?? 0;
-          const overallDate = overall?.ratingsAt?.[overviewIndex] ?? 0;
-          // Historical answers have no dates. A chapter answer takes precedence when dates tie.
-          const rating = !chapterRating || (overallRating && overallDate > chapterDate) ? overallRating : chapterRating;
-          if (rating === "known") mastered++;
-          if (rating === "again") difficulties.push(deck.cards[index]!.question);
-        }
-        return { id, title, mastered, total: cards.length, difficulties };
+      return chapters.map(({ deck, groups }) => {
+        const chapter = groups.length ? load(account, course, deck)?.state : undefined;
+        const concepts = groups.map(({ id, title, cards }) => {
+          let mastered = 0;
+          const difficulties: string[] = [];
+          for (const { index, overviewIndex } of cards) {
+            const chapterRating = chapter?.ratings[index];
+            const overallRating = overall?.ratings[overviewIndex];
+            const chapterDate = chapter?.ratingsAt?.[index] ?? 0;
+            const overallDate = overall?.ratingsAt?.[overviewIndex] ?? 0;
+            // Historical answers have no dates. A chapter answer takes precedence when dates tie.
+            const rating = !chapterRating || (overallRating && overallDate > chapterDate) ? overallRating : chapterRating;
+            if (rating === "known") mastered++;
+            if (rating === "again") difficulties.push(deck.cards[index]!.question);
+          }
+          return { id, title, mastered, total: cards.length, difficulties };
+        });
+        return { id: deck.id, title: deck.title, concepts };
       });
     },
     review(account: string, course: string, deck: Deck, command?: { action: ReviewAction; revision: number }):

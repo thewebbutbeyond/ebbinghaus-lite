@@ -28,11 +28,17 @@ export type ConceptSummary = {
   difficulties: string[];
 };
 
+export type ConceptChapterSummary = {
+  id: string;
+  title: string;
+  concepts: ConceptSummary[];
+};
+
 export type ProgressReport = {
   name: string;
   courses: {
     id: string; title: string;
     decks: { title: string; summary: ProgressSummary | null }[];
-    concepts?: ConceptSummary[];
+    conceptChapters?: ConceptChapterSummary[];
   }[];
 };

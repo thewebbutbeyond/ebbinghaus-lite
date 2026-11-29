@@ -137,6 +137,29 @@
   gap: .4rem;
 }
 
+.portal-concept-chapter {
+  padding: 0;
+  min-width: 0;
+}
+
+.portal-concept-chapter summary {
+  cursor: pointer;
+  overflow-wrap: anywhere;
+}
+
+.portal-concept-chapter > summary {
+  padding: 0.75rem 1rem;
+  font-weight: 600;
+}
+
+.portal-concept-chapter > .portal-list {
+  gap: 0;
+}
+
+.portal-concept-chapter .portal-item {
+  border-block-start: 1px solid var(--border);
+}
+
 .portal-item h2,
 .portal-item h3 {
   font-size: 1rem;

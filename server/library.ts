@@ -9,7 +9,10 @@ type Document = Readonly<{ id: string; filename: string; bytes: Buffer }>;
 export type Deck = Named & { cards: readonly Card[]; fingerprint: string };
 export type CourseConcepts = {
   overview: Deck;
-  groups: (Named & { cards: { deck: Deck; index: number; overviewIndex: number }[] })[];
+  chapters: {
+    deck: Deck;
+    groups: (Named & { cards: { index: number; overviewIndex: number }[] })[];
+  }[];
 };
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = {
@@ -95,13 +98,13 @@ async function loadConcepts(root: string, file: unknown, decks: ReadonlyMap<stri
   const overviewPositions = new Map(overview.cards.map((card, index) => [JSON.stringify(card), index]));
   if (overviewPositions.size !== overview.cards.length) return invalid(label + " : doublon dans la révision globale.");
 
-  const groups: CourseConcepts["groups"] = array(data.concepts, label).map(entry => ({
-    ...named(record(entry, label), label), cards: [],
-  }));
-  const byId = new Map(groups.map(group => [group.id, group]));
-  if (!groups.length || byId.size !== groups.length) return invalid(label + " : notions vides ou en double.");
+  const concepts = array(data.concepts, label).map(entry => named(record(entry, label), label));
+  const conceptIds = new Set(concepts.map(concept => concept.id));
+  if (!concepts.length || conceptIds.size !== concepts.length) return invalid(label + " : notions vides ou en double.");
 
   const matched = new Set<number>();
+  const usedConcepts = new Set<string>();
+  const groupsByDeck = new Map<Deck, CourseConcepts["chapters"][number]["groups"]>();
   for (const [deckId, input] of Object.entries(record(data.chapters, label))) {
     const deck = decks.get(deckId);
     const chapter = record(input, label);
@@ -110,18 +113,28 @@ async function loadConcepts(root: string, file: unknown, decks: ReadonlyMap<stri
     }
     const ids = array(chapter.ids, label);
     if (ids.length !== deck.cards.length) return invalid(label + " : classement incomplet pour " + deckId + ".");
+    const cardsByConcept = new Map<string, { index: number; overviewIndex: number }[]>();
     for (const [index, card] of deck.cards.entries()) {
-      const group = byId.get(id(ids[index], label));
+      const conceptId = id(ids[index], label);
       const overviewIndex = overviewPositions.get(JSON.stringify(card));
-      if (!group || overviewIndex === undefined || matched.has(overviewIndex)) {
+      if (!conceptIds.has(conceptId) || overviewIndex === undefined || matched.has(overviewIndex)) {
         return invalid(label + " : carte sans notion valide ou sans correspondance unique dans " + deckId + ".");
       }
-      group.cards.push({ deck, index, overviewIndex });
+      const cards = cardsByConcept.get(conceptId) ?? [];
+      cards.push({ index, overviewIndex });
+      cardsByConcept.set(conceptId, cards);
+      usedConcepts.add(conceptId);
       matched.add(overviewIndex);
     }
+    groupsByDeck.set(deck, concepts.flatMap(concept => {
+      const cards = cardsByConcept.get(concept.id);
+      return cards ? [{ ...concept, cards }] : [];
+    }));
   }
-  if (groups.some(group => !group.cards.length)) return invalid(label + " : notion sans carte.");
-  return { overview, groups };
+  if (usedConcepts.size !== concepts.length) return invalid(label + " : notion sans carte.");
+  const chapters = [...decks.values()].filter(deck => deck !== overview)
+    .map(deck => ({ deck, groups: groupsByDeck.get(deck) ?? [] }));
+  return { overview, chapters };
 }
 
 async function loadCourse(root: string, entry: unknown): Promise<Course> {

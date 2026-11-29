@@ -241,8 +241,11 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
   if (summary.firstMastery !== null) {
     const sessions = summary.firstMastery;
     const revisions = summary.revisions;
-    details.push(el("p", "", `Première maîtrise en ${sessions} séance${sessions === 1 ? "" : "s"}`));
-    details.push(el("p", "", `${revisions} révision${revisions === 1 ? " terminée" : "s terminées"}`));
+    details.push(el("p", "", `Paquet maîtrisé en ${sessions} séance${sessions === 1 ? "" : "s"}`));
+    const revisionLabel = revisions === 0 ? "Aucune séance de révision terminée"
+      : revisions === 1 ? "1 séance de révision terminée"
+      : `${revisions} séances de révision terminées`;
+    details.push(el("p", "", revisionLabel));
   }
   if (summary.lastSession) {
     const { known, total } = summary.lastSession;
@@ -319,21 +322,34 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
   if (overview.childElementCount && chapters.childElementCount) block.append(el("hr", "lite-deck-divider"));
   if (chapters.childElementCount) block.append(chapters);
   if (!course.decks.length) block.append(el("p", "", "Aucun paquet de flashcards pour ce cours."));
-  if (course.concepts?.length) {
+  if (course.conceptChapters?.length) {
     const notions = el("ul", "portal-list");
-    for (const concept of course.concepts) {
-      const item = el("li", "panel portal-item");
-      const percentage = Math.floor(concept.mastered * 100 / concept.total);
-      item.append(el("h2", "", concept.title),
-        el("p", "", `${concept.mastered} sur ${concept.total} · ${percentage} %`));
-      if (concept.difficulties.length) {
-        const details = el("details");
-        const questions = el("ul");
-        for (const question of concept.difficulties) questions.append(el("li", "", question));
-        details.append(el("summary", "", `À revoir (${concept.difficulties.length})`), questions);
-        item.append(details);
+    for (const chapter of course.conceptChapters) {
+      const row = el("li");
+      const section = el("details", "panel portal-concept-chapter");
+      section.append(el("summary", "", chapter.title));
+      if (chapter.concepts.length) {
+        const concepts = el("ul", "portal-list");
+        for (const concept of chapter.concepts) {
+          const item = el("li", "portal-item");
+          const percentage = Math.floor(concept.mastered * 100 / concept.total);
+          item.append(el("h2", "", concept.title),
+            el("p", "", `${concept.mastered} sur ${concept.total} · ${percentage} %`));
+          if (concept.difficulties.length) {
+            const details = el("details");
+            const questions = el("ul");
+            for (const question of concept.difficulties) questions.append(el("li", "", question));
+            details.append(el("summary", "", `À revoir (${concept.difficulties.length})`), questions);
+            item.append(details);
+          }
+          concepts.append(item);
+        }
+        section.append(concepts);
+      } else {
+        section.append(el("p", "portal-item", "Aucune notion classée pour ce chapitre."));
       }
-      notions.append(item);
+      row.append(section);
+      notions.append(row);
     }
     const modes = el("fieldset", "portal-progress-modes");
     modes.append(el("legend", "", "Afficher la progression"));

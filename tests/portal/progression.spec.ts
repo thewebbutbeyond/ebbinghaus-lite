@@ -164,6 +164,11 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await checkProgress(resumed, "2 cartes maîtrisées sur 2 · 100 %", []);
       await teacherPage.reload();
       await checkProgress(teacherPage, "2 cartes maîtrisées sur 2 · 100 %", []);
+      for (const reportPage of [resumed, teacherPage]) {
+        await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
+        await expect(reportPage.getByText("Aucune séance de révision terminée", { exact: true })).toBeVisible();
+        await expect(reportPage.getByText("Dernière séance : 1 sur 1", { exact: true })).toBeVisible();
+      }
     });
 
     await test.step("Un serveur recréé avec le même dossier retrouve les deux bilans et l’annulation finale", async () => {
@@ -320,8 +325,8 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   await startServer();
 
   await signIn(page, student, deckPath);
-  await expect(page.getByText("Première maîtrise en 2 séances")).toBeVisible();
-  await expect(page.getByText("0 révisions terminées")).toBeVisible();
+  await expect(page.getByText("Paquet maîtrisé en 2 séances")).toBeVisible();
+  await expect(page.getByText("Aucune séance de révision terminée")).toBeVisible();
   await expect(page.getByText("Dernière séance", { exact: false })).toHaveCount(0);
   await page.getByRole("button", { name: "Réviser à nouveau" }).click();
   await expect(page.getByText("2 cartes restantes")).toBeVisible();
@@ -331,7 +336,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   await page.reload();
   await expect(page.locator(".question-text")).toHaveText(secondQuestion);
   await rate(page, "J’ai trouvé");
-  await expect(page.getByText("1 révision terminée")).toBeVisible();
+  await expect(page.getByText("1 séance de révision terminée")).toBeVisible();
   await expect(page.getByText("Dernière séance : 1 sur 2")).toBeVisible();
   await expect(page.getByText(firstQuestion, { exact: true })).toBeVisible();
 
@@ -340,33 +345,41 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   try {
     const teacherPage = await teacherContext.newPage();
     await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
-    await expect(teacherPage.getByText("Première maîtrise en 2 séances")).toBeVisible();
-    await expect(teacherPage.getByText("1 révision terminée")).toBeVisible();
-    await expect(teacherPage.getByText("Dernière séance : 1 sur 2")).toBeVisible();
-    await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 %", [firstQuestion]);
+    await report(page, "Ma progression");
+    for (const reportPage of [page, teacherPage]) {
+      await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText("1 séance de révision terminée", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText("Dernière séance : 1 sur 2", { exact: true })).toBeVisible();
+      await checkProgress(reportPage, "1 carte maîtrisée sur 2 · 50 %", [firstQuestion]);
+    }
     const other = await otherContext.newPage();
     await signIn(other, third, deckPath);
     expect((await command(other, "restart", 0)).status()).toBe(409);
     const initial = await (await other.request.get(origin + reviewPath)).json();
     expect(initial.progress.summary).toMatchObject({ firstMastery: null, revisions: 0, lastSession: null });
+
+    await page.goto(origin + deckPath);
+    await page.getByRole("button", { name: "Annuler" }).click();
+    await expect(page.locator(".answer-question")).toHaveText(secondQuestion);
+    const resumed = await (await page.request.get(origin + reviewPath)).json();
+    expect(resumed.progress.summary).toMatchObject({ firstMastery: 2, revisions: 0, lastSession: null, difficulties: [firstQuestion] });
+    await page.getByRole("button", { name: "J’ai trouvé" }).click();
+    await page.getByRole("button", { name: "Séance suivante" }).click();
+    await expect(page.locator(".question-text")).toHaveText(firstQuestion);
+    await expect(page.getByText("1 carte restante")).toBeVisible();
+    await rate(page, "J’ai trouvé");
+    await report(page, "Ma progression");
+    await teacherPage.reload();
+    for (const reportPage of [page, teacherPage]) {
+      await expect(reportPage.getByText("2 séances de révision terminées", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText("Dernière séance : 1 sur 1", { exact: true })).toBeVisible();
+    }
+    await page.goto(origin + deckPath);
+    await page.getByRole("button", { name: "Réviser à nouveau" }).click();
+    await expect(page.getByText("2 cartes restantes")).toBeVisible();
   } finally {
     await Promise.all([teacherContext.close(), otherContext.close()]);
   }
-
-  await page.reload();
-  await page.getByRole("button", { name: "Annuler" }).click();
-  await expect(page.locator(".answer-question")).toHaveText(secondQuestion);
-  const resumed = await (await page.request.get(origin + reviewPath)).json();
-  expect(resumed.progress.summary).toMatchObject({ firstMastery: 2, revisions: 0, lastSession: null, difficulties: [firstQuestion] });
-  await page.getByRole("button", { name: "J’ai trouvé" }).click();
-  await page.getByRole("button", { name: "Séance suivante" }).click();
-  await expect(page.locator(".question-text")).toHaveText(firstQuestion);
-  await expect(page.getByText("1 carte restante")).toBeVisible();
-  await rate(page, "J’ai trouvé");
-  await expect(page.getByText("2 révisions terminées")).toBeVisible();
-  await expect(page.getByText("Dernière séance : 1 sur 1")).toBeVisible();
-  await page.getByRole("button", { name: "Réviser à nouveau" }).click();
-  await expect(page.getByText("2 cartes restantes")).toBeVisible();
 });
 
 test("la dernière séance sur une carte a le même résultat exact côté élève et professeur", async ({ page, browser }, info) => {
@@ -408,26 +421,37 @@ test("la dernière séance sur une carte a le même résultat exact côté élè
   }
 });
 
-test("la vue par notion est partagée et déduplique les réponses du paquet global", async ({ page, browser }, info) => {
+test("la vue par notion répartit les réponses du paquet global entre les chapitres", async ({ page, browser }, info) => {
   await stopServer();
-  const deckFile = join(dataDir, "supports", "balises.json");
-  const cards = JSON.parse(await readFile(deckFile, "utf8"));
+  const supports = join(dataDir, "supports");
+  const cards = JSON.parse(await readFile(join(supports, "balises.json"), "utf8"));
   const introduction = { question: "Question du chapitre 0", answer: "Introduction fictive" };
-  await writeFile(join(dataDir, "supports", "global.json"), JSON.stringify([...cards, introduction]));
-  await writeFile(join(dataDir, "supports", "intro.json"), JSON.stringify([introduction]));
+  const thirdCard = { question: "Quelle balise éclaire le port ?", answer: "La balise bleue" };
+  const fourthCard = { question: "Quel câble utiliser au port ?", answer: "Le câble court" };
+  const portCards = [thirdCard, fourthCard];
+  const conceptTitle = "Reconnaître les balises";
+  const otherConceptTitle = "Choisir un câble";
+  const introTitle = "Chapitre 0 · Introduction";
+  const portTitle = "Chapitre 2 · Au port";
+  const fingerprint = (deck: unknown) => createHash("sha256").update(JSON.stringify(deck)).digest("hex");
+  await writeFile(join(supports, "global.json"), JSON.stringify([cards[0], fourthCard, cards[1], thirdCard, introduction]));
+  await writeFile(join(supports, "intro.json"), JSON.stringify([introduction]));
+  await writeFile(join(supports, "port.json"), JSON.stringify(portCards));
   await writeFile(join(dataDir, "concepts.json"), JSON.stringify({
     overviewDeck: "complete",
-    concepts: [{ id: "navigation", title: "Reconnaître les balises" }],
-    chapters: { balises: {
-      fingerprint: createHash("sha256").update(JSON.stringify(cards)).digest("hex"),
-      ids: ["navigation", "navigation"],
-    } },
+    concepts: [{ id: "navigation", title: conceptTitle }, { id: "cables", title: otherConceptTitle }],
+    chapters: {
+      port: { fingerprint: fingerprint(portCards), ids: ["navigation", "cables"] },
+      balises: { fingerprint: fingerprint(cards), ids: ["navigation", "navigation"] },
+    },
   }));
   const manifestPath = join(dataDir, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.courses[0].conceptsFile = "concepts.json";
-  manifest.courses[0].decks.find((deck: { id: string }) => deck.id === "complete").file = "supports/global.json";
-  manifest.courses[0].decks.push({ id: "intro", title: "Chapitre 0", file: "supports/intro.json" });
+  const course = manifest.courses[0];
+  course.conceptsFile = "concepts.json";
+  course.decks.find((deck: { id: string }) => deck.id === "complete").file = "supports/global.json";
+  course.decks.unshift({ id: "intro", title: introTitle, file: "supports/intro.json" });
+  course.decks.push({ id: "port", title: portTitle, file: "supports/port.json" });
   await writeFile(manifestPath, JSON.stringify(manifest));
   await startServer();
 
@@ -440,11 +464,19 @@ test("la vue par notion est partagée et déduplique les réponses du paquet glo
       expect((await command(page, action, revision + offset, path)).status()).toBe(200);
     }
   };
-  await send(["ordered", "again", "known", "again"], overviewPath);
-  const fromGlobal = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
-  expect(fromGlobal).toEqual([{
-    id: "navigation", title: "Reconnaître les balises", mastered: 1, total: 2, difficulties: [firstQuestion],
-  }]);
+  const readChapters = async () => (await (await page.request.get(origin + reportApi)).json()).courses[0].conceptChapters;
+  await send(["ordered", "again", "known", "known", "again", "again"], overviewPath);
+  await send(["ordered", "known"], "/api/courses/dirigeables/progress/intro");
+  expect(await readChapters()).toEqual([
+    { id: "intro", title: introTitle, concepts: [] },
+    { id: "balises", title: deckTitle, concepts: [
+      { id: "navigation", title: conceptTitle, mastered: 1, total: 2, difficulties: [firstQuestion] },
+    ] },
+    { id: "port", title: portTitle, concepts: [
+      { id: "navigation", title: conceptTitle, mastered: 0, total: 1, difficulties: [thirdCard.question] },
+      { id: "cables", title: otherConceptTitle, mastered: 1, total: 1, difficulties: [] },
+    ] },
+  ]);
   await send(["ordered", "known", "again"], reviewPath);
 
   await stopServer();
@@ -452,38 +484,72 @@ test("la vue par notion est partagée et déduplique les réponses du paquet glo
   database.exec("UPDATE deck_progress SET state = json_remove(state, '$.ratingsAt', '$.last.previousRatedAt')");
   database.close();
   await startServer();
-  await signIn(page, student, reportPath);
-  const byChapter = page.getByRole("radio", { name: "Par chapitre" });
-  const byConcept = page.getByRole("radio", { name: "Par notion" });
-  await expect(byChapter).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toBeVisible();
-  await byConcept.check();
-  await expect(page.getByRole("heading", { name: "Reconnaître les balises" })).toBeVisible();
-  await expect(page.getByText("1 sur 2 · 50 %", { exact: true })).toBeVisible();
-  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toHaveCount(0);
-  await page.getByText("À revoir (1)", { exact: true }).click();
-  await expect(page.getByText(secondQuestion, { exact: true })).toBeVisible();
-  await expect(page.getByText(introduction.question)).toHaveCount(0);
 
-  await send(["next", "again"], overviewPath, 4);
-  const newer = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
-  expect(newer[0]).toMatchObject({ mastered: 0, total: 2, difficulties: [firstQuestion, secondQuestion] });
+  async function checkChapterView(reportPage: Page, score: string, questions: string[]) {
+    await expect(reportPage.getByRole("radio", { name: "Par chapitre" })).toBeChecked();
+    await expect(reportPage.getByText("Paquet maîtrisé en 1 séance", { exact: true })).toBeVisible();
+    await reportPage.getByRole("radio", { name: "Par notion" }).check();
+    const chapters = reportPage.locator(".portal-concept-chapter");
+    const summaries = chapters.locator(":scope > summary");
+    await expect(summaries).toHaveText([introTitle, deckTitle, portTitle]);
+    await expect(reportPage.locator(".portal-concept-chapter[open]")).toHaveCount(0);
+    await expect(reportPage.getByRole("heading", { name: conceptTitle })).toHaveCount(0);
+    const openChapter = async (index: number) => {
+      if (info.project.use.hasTouch) await summaries.nth(index).tap();
+      else await summaries.nth(index).press("Enter");
+    };
+
+    await openChapter(0);
+    await expect(chapters.nth(0).getByText("Aucune notion classée pour ce chapitre.")).toBeVisible();
+    await openChapter(0);
+    await openChapter(1);
+    await expect(chapters.nth(1).getByText(score, { exact: true })).toBeVisible();
+    await expect(chapters.nth(2).getByRole("heading", { name: conceptTitle })).toHaveCount(0);
+    await chapters.nth(1).getByText(`À revoir (${questions.length})`, { exact: true }).click();
+    const difficulties = chapters.nth(1).locator("details[open] ul li");
+    await expect(difficulties).toHaveText(questions);
+    await expect(difficulties.first()).toBeVisible();
+    await openChapter(2);
+    const shared = chapters.nth(2).locator(".portal-item").filter({ has: reportPage.getByRole("heading", { name: conceptTitle }) });
+    await expect(shared.getByText("0 sur 1 · 0 %", { exact: true })).toBeVisible();
+    await shared.getByText("À revoir (1)", { exact: true }).click();
+    const localDifficulty = shared.locator("details[open] ul li");
+    await expect(localDifficulty).toHaveText([thirdCard.question]);
+    await expect(localDifficulty).toBeVisible();
+    await expect(chapters.nth(2).getByText("1 sur 1 · 100 %", { exact: true })).toBeVisible();
+    await expect(reportPage.getByText(introduction.question, { exact: true })).toHaveCount(0);
+    await expect.poll(() => reportPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
+    await openChapter(1);
+    await expect(chapters.nth(1).getByRole("heading", { name: conceptTitle })).toHaveCount(0);
+  }
+
+  await signIn(page, student, reportPath);
+  await checkChapterView(page, "1 sur 2 · 50 %", [secondQuestion]);
+  await send(["next", "again"], overviewPath, 6);
+  const newer = await readChapters();
+  expect(newer[1].concepts[0]).toMatchObject({ mastered: 0, total: 2, difficulties: [firstQuestion, secondQuestion] });
+  expect(newer[2].concepts[0]).toMatchObject({ mastered: 0, total: 1, difficulties: [thirdCard.question] });
+
+  await page.reload();
+  await checkChapterView(page, "0 sur 2 · 0 %", [firstQuestion, secondQuestion]);
   const teacherContext = await browser.newContext(info.project.use);
   try {
     const teacherPage = await teacherContext.newPage();
     await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
-    await teacherPage.getByRole("radio", { name: "Par notion" }).check();
-    await expect(teacherPage.getByText("0 sur 2 · 0 %", { exact: true })).toBeVisible();
+    await checkChapterView(teacherPage, "0 sur 2 · 0 %", [firstQuestion, secondQuestion]);
     const teacherApi = origin + "/api/progress/alice?course=dirigeables";
-    expect((await (await teacherPage.request.get(teacherApi)).json()).courses[0].concepts).toEqual(newer);
+    expect((await (await teacherPage.request.get(teacherApi)).json()).courses[0].conceptChapters).toEqual(newer);
   } finally {
     await teacherContext.close();
   }
 
-  await send(["undo"], overviewPath, 6);
-  const reverted = (await (await page.request.get(origin + reportApi)).json()).courses[0].concepts;
-  expect(reverted[0]).toMatchObject({ mastered: 1, total: 2, difficulties: [secondQuestion] });
+  await send(["undo"], overviewPath, 8);
+  const reverted = await readChapters();
+  expect(reverted[1].concepts[0]).toMatchObject({ mastered: 1, total: 2, difficulties: [secondQuestion] });
+  expect(reverted[2]).toEqual(newer[2]);
   await page.reload();
-  await expect(byChapter).toBeChecked();
-  await expect(page.getByRole("heading", { name: "Chapitre 0" })).toBeVisible();
+  await expect(page.getByRole("radio", { name: "Par chapitre" })).toBeChecked();
+  await expect(page.getByRole("heading", { name: introTitle })).toBeVisible();
+  await page.getByRole("radio", { name: "Par notion" }).check();
+  await expect(page.locator(".portal-concept-chapter[open]")).toHaveCount(0);
 });
