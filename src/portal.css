@@ -77,6 +77,24 @@
   padding-block: 1rem 2rem;
 }
 
+.portal-wait {
+  justify-items: center;
+}
+
+.portal-wait .still {
+  display: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+  .portal-wait .motion {
+    display: none;
+  }
+
+  .portal-wait .still {
+    display: inline;
+  }
+}
+
 #portal-main {
   margin-block: 0 auto;
   padding-block-start: 1rem;

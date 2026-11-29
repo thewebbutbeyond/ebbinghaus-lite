@@ -1,3 +1,4 @@
+/// <reference types="vite/client" />
 import { coursePage, courseRow } from "./course-page.ts";
 import { icon } from "./icons.ts";
 import { validateDeck, type Card } from "./import.ts";
@@ -6,6 +7,7 @@ import type { ProgressReport, ProgressSummary, ReviewAction, ReviewProgress } fr
 import { contactUrl, renderAccess } from "./access.ts";
 import { catalog } from "./lite-catalog.ts";
 import { simulationViews } from "./simulation-views.ts";
+import waitSvg from "./portal-wait.svg?raw";
 
 type Named = Readonly<{ id: string; title: string }>;
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
@@ -17,6 +19,7 @@ type Route = { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; 
   { kind: "simulation"; courseId: string; simulationId: string } | { kind: "missing" };
 
 const main = document.querySelector<HTMLElement>("#portal-main")!;
+const waitStatus = document.querySelector<HTMLElement>("#portal-status")!;
 const view = document.querySelector<HTMLElement>("#portal-view")!;
 const notice = document.querySelector<HTMLElement>("#portal-notice")!;
 const back = document.querySelector<HTMLAnchorElement>("#portal-back")!;
@@ -80,8 +83,17 @@ function showBack(label: string, href: string): void {
 }
 
 function replace(element: HTMLElement, focus = false): void {
+  waitStatus.textContent = "";
   view.replaceChildren(element);
   if (focus) main.focus();
+}
+
+function showWait(label: string): void {
+  const page = el("div", "portal-page portal-wait");
+  page.setAttribute("aria-hidden", "true");
+  page.innerHTML = waitSvg;
+  replace(page);
+  waitStatus.textContent = label;
 }
 
 function setAuthenticated(value: boolean): void {
@@ -107,6 +119,7 @@ function clearView(): void {
   document.documentElement.lang = "fr";
   document.querySelector('meta[name="description"]')?.setAttribute("content",
     "Retrouvez vos cours et votre progression sur Ebbinghaus Lite.");
+  waitStatus.textContent = "";
   view.replaceChildren();
   message();
 }
@@ -476,7 +489,7 @@ async function openRoute(focus = false): Promise<void> {
     : route.kind === "progress" ? "/api/progress" + (route.studentId ? "/" + encodeURIComponent(route.studentId) : "")
       + (route.courseId ? "?course=" + encodeURIComponent(route.courseId) : "?view=courses")
     : "/api/session";
-  replace(el("p", "portal-page", "Chargement…"));
+  showWait("Chargement…");
   try {
     const [response, profileResponse] = await Promise.all([
       request(url, { signal }),
@@ -613,7 +626,7 @@ logout.addEventListener("click", async () => {
   signingOut = true;
   clearView();
   logout.disabled = true;
-  replace(el("p", "portal-page", "Déconnexion…"));
+  showWait("Déconnexion…");
   try {
     const response = await request("/api/session", { method: "DELETE" });
     if (!response.ok) throw new Error("Sign-out failed");

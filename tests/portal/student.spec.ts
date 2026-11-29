@@ -282,3 +282,67 @@ test("le bouton Compte est un carré arrondi et un clic à côté ferme le menu"
   await menu.getByRole("link", { name: "Ma progression" }).click();
   await expect(page.getByRole("heading", { name: "Ma progression" })).toBeVisible();
 });
+
+for (const reducedMotion of ["no-preference", "reduce"] as const) {
+  test(`les attentes du portail suivent la requête et le mouvement préféré (${reducedMotion})`, async ({ page }) => {
+    await page.emulateMedia({ reducedMotion });
+    const status = page.locator("#portal-status");
+    const image = page.locator(".portal-wait svg");
+
+    async function holdSession(method: string) {
+      let release!: () => void;
+      const gate = new Promise<void>(resolve => { release = resolve; });
+      await page.route("**/api/session", async route => {
+        if (route.request().method() === method) await gate;
+        await route.fallback();
+      }, { times: 1 });
+      return release;
+    }
+
+    async function checkWait(label: string) {
+      await expect(status).toHaveAttribute("role", "status");
+      await expect(status).toHaveText(label);
+      await expect(status).toHaveCSS("clip-path", "inset(50%)");
+      await expect(image).toBeVisible();
+      await expect(image.locator("..")).toHaveAttribute("aria-hidden", "true");
+      const [iconBox, viewBox] = await Promise.all([image.boundingBox(), page.locator("#portal-view").boundingBox()]);
+      expect(iconBox!.x + iconBox!.width / 2).toBeCloseTo(viewBox!.x + viewBox!.width / 2, 0);
+      const firstFrame = await image.screenshot();
+      if (reducedMotion === "reduce") {
+        await expect(image.locator("circle")).toBeVisible();
+        await expect(image.locator("path")).toBeHidden();
+        await page.waitForTimeout(900);
+        expect(await image.screenshot()).toEqual(firstFrame);
+      } else {
+        await expect(image.locator("circle")).toBeHidden();
+        await expect(image.locator("path")).toBeVisible();
+        await expect.poll(async () => (await image.screenshot()).equals(firstFrame)).toBe(false);
+      }
+    }
+
+    const resumeLoad = await holdSession("GET");
+    try {
+      await page.goto(origin + "/access#login");
+      await checkWait("Chargement…");
+    } finally {
+      resumeLoad();
+    }
+    await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
+    await expect(image).toHaveCount(0);
+    await expect(status).toBeEmpty();
+    await signIn(page, 0);
+    await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+
+    const resumeLogout = await holdSession("DELETE");
+    try {
+      await page.locator("#portal-account > summary").click();
+      await page.getByRole("button", { name: "Se déconnecter" }).click();
+      await checkWait("Déconnexion…");
+    } finally {
+      resumeLogout();
+    }
+    await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
+    await expect(image).toHaveCount(0);
+    await expect(status).toBeEmpty();
+  });
+}
