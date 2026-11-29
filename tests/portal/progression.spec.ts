@@ -16,6 +16,8 @@ const reviewPath = "/api/courses/dirigeables/progress/balises";
 const firstQuestion = "Que signale la balise violette ?";
 const secondQuestion = "Quand vérifier le câble ?";
 const fullDeck = "Révision complète fictive";
+const learnerName = "Lina-Marie";
+const learnerFullName = "Lina-Marie Du Pré";
 type Credentials = { email: string; password: string };
 
 let root: string;
@@ -50,7 +52,9 @@ test.beforeEach(async () => {
   teacher = { email: "teacher@example.test", password };
   const manifestPath = join(dataDir, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
-  manifest.accounts.find((account: { id: string }) => account.id === "alice").displayName = "Lina";
+  const learner = manifest.accounts.find((account: { id: string }) => account.id === "alice");
+  learner.displayName = learnerName;
+  learner.fullName = learnerFullName;
   manifest.accounts.push({ id: "teacher", email: teacher.email, passwordHash, role: "teacher", progressStudents: ["alice"] });
   manifest.assignments.push({ accountId: "sam", courseId: "dirigeables" });
   manifest.assignments.push({ accountId: "alice", courseId: "phares" });
@@ -80,12 +84,14 @@ async function report(page: Page, label: string) {
     await expect(page.locator("#portal-back")).toBeHidden();
   } else {
     await page.getByRole("link", { name: "Mes élèves" }).click();
-    await page.getByRole("link", { name: "Ouvrir — Lina" }).click();
+    await expect(page.getByText(learnerFullName, { exact: true })).toBeVisible();
+    await page.getByRole("link", { name: "Ouvrir — " + learnerFullName, exact: true }).click();
     await expect(page.locator("#portal-back")).toHaveText("Mes élèves");
     await page.locator("#portal-back").click();
-    await page.getByRole("link", { name: "Ouvrir — Lina" }).click();
+    await page.getByRole("link", { name: "Ouvrir — " + learnerFullName, exact: true }).click();
   }
   await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
+  await expect(page.getByText(learnerFullName, { exact: false })).toHaveCount(0);
   await expect(page.getByRole("heading", { name: deckTitle })).toHaveCount(0);
   await page.getByRole("link", { name: "Ouvrir — " + otherTitle }).click();
   await expect(page.getByText("Aucun paquet de flashcards pour ce cours.")).toBeVisible();
@@ -129,7 +135,7 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await expect(resumed.getByText("1 carte restante")).toBeVisible();
       await expect(resumed.getByRole("button", { name: "Recommencer" })).toHaveCount(0);
       await signIn(teacherPage, teacher);
-      await report(teacherPage, "Progression de Lina");
+      await report(teacherPage, "Progression de " + learnerName);
       await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
     });
 
@@ -236,6 +242,7 @@ test("unlinked accounts cannot read the student report or change student progres
     expect((await request.get(origin + "/api/progress")).status()).toBe(401);
     expect((await request.get(origin + reviewPath)).status()).toBe(401);
     expect((await thirdPage.request.get(origin + "/api/progress/alice")).status()).toBe(404);
+    expect((await (await thirdPage.request.get(origin + "/api/profile")).json()).students).toEqual([]);
     expect((await teacherPage.request.get(origin + "/api/progress/sam")).status()).toBe(404);
     expect((await page.request.get(origin + "/api/progress/sam")).status()).toBe(404);
     expect((await command(teacherPage, "known", 2)).status()).toBe(404);
@@ -247,7 +254,7 @@ test("unlinked accounts cannot read the student report or change student progres
     await checkProgress(thirdPage, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", []);
     expect((await command(thirdPage, "ordered", 0)).status()).toBe(200);
     expect((await command(thirdPage, "again", 1)).status()).toBe(200);
-    await report(teacherPage, "Progression de Lina");
+    await report(teacherPage, "Progression de " + learnerName);
     await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
   } finally {
     await Promise.all([thirdContext.close(), teacherContext.close()]);
@@ -296,7 +303,7 @@ test("le professeur consulte le catalogue entier et les cartes, l’élève retr
   await open(deckTitle).click();
   await page.getByText(firstQuestion, { exact: true }).click();
   await expect(page.getByText("Une aire d’amarrage libre.")).toBeVisible();
-  await report(page, "Progression de Lina");
+  await report(page, "Progression de " + learnerName);
   const pupil = await browser.newContext(info.project.use);
   try {
     const learner = await pupil.newPage();

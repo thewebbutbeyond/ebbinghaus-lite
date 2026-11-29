@@ -277,7 +277,7 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
     if (path === "/api/profile" && method === "GET") {
       return json(response, 200, {
         teacher,
-        students: [...(students ?? [])].map(id => ({ id, name: accountsById.get(id)!.displayName })),
+        students: [...(students ?? [])].map(id => ({ id, name: accountsById.get(id)!.fullName })),
       });
     }
     if (method === "GET" && (path === "/api/progress" || path.startsWith("/api/progress/"))) {

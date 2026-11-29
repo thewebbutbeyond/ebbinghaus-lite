@@ -21,7 +21,7 @@ type Course = {
   documents: ReadonlyMap<string, Document>;
   concepts?: CourseConcepts;
 };
-type Account = Readonly<{ id: string; displayName: string; role: "teacher" | "student"; passwordHash: string }>;
+type Account = Readonly<{ id: string; displayName: string; fullName: string; role: "teacher" | "student"; passwordHash: string }>;
 type Library = {
   accounts: ReadonlyMap<string, Account>;
   courses: ReadonlyMap<string, Course>;
@@ -219,12 +219,13 @@ export async function loadLibrary(dataDir: string): Promise<Library> {
     if (!passwordPattern.test(passwordHash)) invalid("accounts.passwordHash");
     if (accounts.has(login) || assignments.has(accountId)) invalid("compte en double.");
     const displayName = value.displayName === undefined ? accountId : text(value.displayName, "accounts.displayName").trim();
+    const fullName = value.fullName === undefined ? displayName : text(value.fullName, "accounts.fullName").trim();
     const students = array(value.progressStudents, "accounts.progressStudents", true)
       .map(student => id(student, "accounts.progressStudents"));
     if (students.includes(accountId) || new Set(students).size !== students.length) invalid("accounts.progressStudents");
     const role = value.role === undefined ? "student" : value.role;
     if (role !== "teacher" && role !== "student") invalid("accounts.role");
-    accounts.set(login, { id: accountId, displayName, role, passwordHash });
+    accounts.set(login, { id: accountId, displayName, fullName, role, passwordHash });
     if (students.length) progressStudents.set(accountId, new Set(students));
     assignments.set(accountId, new Set());
   }
