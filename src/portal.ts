@@ -243,28 +243,38 @@ function showCourse(course: Course, focus: boolean): void {
   replace(page, focus);
 }
 
-function progressLabel(summary: ProgressSummary): string {
-  const { mastered, total, sessions } = summary;
+function progressLine(label: string, decoration?: string): HTMLParagraphElement {
+  const line = el("p", "", label);
+  if (decoration) {
+    const emoji = el("span", "", decoration + " ");
+    emoji.setAttribute("aria-hidden", "true");
+    line.prepend(emoji);
+  }
+  return line;
+}
+
+function progressScore(summary: ProgressSummary): HTMLParagraphElement {
+  const { mastered, total, sessions, firstMastery } = summary;
   const percentage = Math.floor(mastered * 100 / total);
-  const score = `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total} · ${percentage} %`;
-  if (summary.firstMastery !== null) return score;
-  return `${score} · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`;
+  const score = `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total}`;
+  if (firstMastery !== null) return progressLine(`${score} • ${percentage} %`, "💪");
+  return progressLine(`${score} · ${percentage} % · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`);
 }
 
 function progressDetails(summary: ProgressSummary): HTMLElement[] {
   const details: HTMLElement[] = [];
-  if (summary.firstMastery !== null) {
-    const sessions = summary.firstMastery;
-    const revisions = summary.revisions;
-    details.push(el("p", "", `Paquet maîtrisé en ${sessions} séance${sessions === 1 ? "" : "s"}`));
-    const revisionLabel = revisions === 0 ? "Aucune séance de révision terminée"
-      : revisions === 1 ? "1 séance de révision terminée"
-      : `${revisions} séances de révision terminées`;
-    details.push(el("p", "", revisionLabel));
+  const { firstMastery, revisions, lastSession } = summary;
+  if (firstMastery !== null) {
+    details.push(progressLine(firstMastery === 1 ? "Paquet maîtrisé dès la première séance !"
+      : `Paquet maîtrisé en ${firstMastery} séances !`, "🎉"));
+    const revisionCount = revisions === 0 ? "aucune" : `${revisions} séance${revisions === 1 ? "" : "s"}`;
+    details.push(progressLine(`Révisions depuis la maîtrise : ${revisionCount}`, "📖"));
   }
-  if (summary.lastSession) {
-    const { known, total, completedAt } = summary.lastSession;
-    const result = el("p", "", `Dernière séance : ${known} sur ${total}`);
+  if (lastSession) {
+    const { known, total, completedAt } = lastSession;
+    const label = firstMastery === null ? "Dernière séance"
+      : revisions === 0 ? "Dernière séance de maîtrise" : "Dernière séance de révision";
+    const result = progressLine(`${label} : ${known} sur ${total}`, firstMastery === null ? undefined : "📅");
     if (completedAt !== undefined) {
       const time = el("time", "", `${sessionDate.format(completedAt)} à ${sessionTime.format(completedAt).replace(":", " h ")}`);
       time.dateTime = new Date(completedAt).toISOString();
@@ -382,7 +392,7 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
     const item = el("li", "panel portal-item");
     item.append(el("h2", "", deck.title));
     if (deck.summary) {
-      item.append(el("p", "", progressLabel(deck.summary)), ...progressDetails(deck.summary));
+      item.append(progressScore(deck.summary), ...progressDetails(deck.summary));
     } else {
       item.append(el("p", "", "Le contenu du paquet a changé. La progression est conservée en attente de sa restauration."));
     }
@@ -446,7 +456,7 @@ function showDeck(focus?: string): void {
     const panel = el("div", "panel complete-panel");
     const heading = el("h1", "", complete ? "Paquet terminé" : "Séance terminée");
     heading.tabIndex = -1;
-    const summary = el("p", "", progressLabel(progress.summary));
+    const summary = progressScore(progress.summary);
     summary.setAttribute("role", "status");
     panel.append(heading, summary, ...progressDetails(progress.summary));
     panel.append(complete ? action("Réviser à nouveau", "restart", "button-primary")

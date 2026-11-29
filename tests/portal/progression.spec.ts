@@ -139,6 +139,7 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await report(resumed, "Ma progression");
       await checkProgress(resumed, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
       await checkProgress(resumed, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", [], fullDeck);
+      await expect(resumed.getByText(/Paquet maîtrisé|Révisions depuis la maîtrise/)).toHaveCount(0);
       await teacherPage.reload();
       await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
     });
@@ -161,13 +162,13 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await expect(resumed.getByRole("heading", { name: "Paquet terminé" })).toBeVisible();
       await expect(resumed.getByRole("button", { name: "Séance suivante" })).toHaveCount(0);
       await report(resumed, "Ma progression");
-      await checkProgress(resumed, "2 cartes maîtrisées sur 2 · 100 %", []);
+      await checkProgress(resumed, "💪 2 cartes maîtrisées sur 2 • 100 %", []);
       await teacherPage.reload();
-      await checkProgress(teacherPage, "2 cartes maîtrisées sur 2 · 100 %", []);
+      await checkProgress(teacherPage, "💪 2 cartes maîtrisées sur 2 • 100 %", []);
       for (const reportPage of [resumed, teacherPage]) {
-        await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
-        await expect(reportPage.getByText("Aucune séance de révision terminée", { exact: true })).toBeVisible();
-        await expect(reportPage.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
+        await expect(reportPage.getByText("🎉 Paquet maîtrisé en 2 séances !", { exact: true })).toBeVisible();
+        await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : aucune", { exact: true })).toBeVisible();
+        await expect(reportPage.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /)).toBeVisible();
       }
     });
 
@@ -175,16 +176,16 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await stopServer();
       await startServer();
       await signIn(resumed, student, "/portal/#/progression/cours/dirigeables");
-      await checkProgress(resumed, "2 cartes maîtrisées sur 2 · 100 %", []);
+      await checkProgress(resumed, "💪 2 cartes maîtrisées sur 2 • 100 %", []);
       await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
-      await checkProgress(teacherPage, "2 cartes maîtrisées sur 2 · 100 %", []);
+      await checkProgress(teacherPage, "💪 2 cartes maîtrisées sur 2 • 100 %", []);
       await resumed.goto(origin + deckPath);
       await resumed.getByRole("button", { name: "Annuler" }).click();
       await expect(resumed.locator(".answer-question")).toHaveText(secondQuestion);
       await teacherPage.reload();
       await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
       await resumed.getByRole("button", { name: "J’ai trouvé" }).click();
-      await expect(resumed.getByText("2 cartes maîtrisées sur 2 · 100 %")).toBeVisible();
+      await expect(resumed.getByText("💪 2 cartes maîtrisées sur 2 • 100 %")).toBeVisible();
     });
   } finally {
     await Promise.all([otherDevice.close(), teacherContext.close()]);
@@ -325,8 +326,8 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   await startServer();
 
   await signIn(page, student, deckPath);
-  await expect(page.getByText("Paquet maîtrisé en 2 séances")).toBeVisible();
-  await expect(page.getByText("Aucune séance de révision terminée")).toBeVisible();
+  await expect(page.getByText("🎉 Paquet maîtrisé en 2 séances !")).toBeVisible();
+  await expect(page.getByText("📖 Révisions depuis la maîtrise : aucune")).toBeVisible();
   await expect(page.getByText("Dernière séance", { exact: false })).toHaveCount(0);
   await page.getByRole("button", { name: "Réviser à nouveau" }).click();
   await expect(page.getByText("2 cartes restantes")).toBeVisible();
@@ -336,8 +337,8 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   await page.reload();
   await expect(page.locator(".question-text")).toHaveText(secondQuestion);
   await rate(page, "J’ai trouvé");
-  await expect(page.getByText("1 séance de révision terminée")).toBeVisible();
-  await expect(page.getByText("Dernière séance : 1 sur 2")).toBeVisible();
+  await expect(page.getByText("📖 Révisions depuis la maîtrise : 1 séance")).toBeVisible();
+  await expect(page.getByText("📅 Dernière séance de révision : 1 sur 2")).toBeVisible();
   await expect(page.getByText(firstQuestion, { exact: true })).toBeVisible();
 
   const teacherContext = await browser.newContext(info.project.use);
@@ -347,10 +348,10 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
     await report(page, "Ma progression");
     for (const reportPage of [page, teacherPage]) {
-      await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText("1 séance de révision terminée", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText(/^Dernière séance : 1 sur 2 · /)).toBeVisible();
-      await checkProgress(reportPage, "1 carte maîtrisée sur 2 · 50 %", [firstQuestion]);
+      await expect(reportPage.getByText("🎉 Paquet maîtrisé en 2 séances !", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : 1 séance", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText(/^📅 Dernière séance de révision : 1 sur 2 · /)).toBeVisible();
+      await checkProgress(reportPage, "💪 1 carte maîtrisée sur 2 • 50 %", [firstQuestion]);
     }
     const other = await otherContext.newPage();
     await signIn(other, third, deckPath);
@@ -371,8 +372,8 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     await report(page, "Ma progression");
     await teacherPage.reload();
     for (const reportPage of [page, teacherPage]) {
-      await expect(reportPage.getByText("2 séances de révision terminées", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
+      await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : 2 séances", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText(/^📅 Dernière séance de révision : 1 sur 1 · /)).toBeVisible();
     }
     await page.goto(origin + deckPath);
     await page.getByRole("button", { name: "Réviser à nouveau" }).click();
@@ -445,12 +446,12 @@ test("la dernière séance conserve son score et sa date lors d’une reprise ou
     await checkPrior();
 
     await page.getByRole("button", { name: "J’ai trouvé" }).click();
-    await expect(page.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
+    await expect(page.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /)).toBeVisible();
     const final = await lastSession();
     expect(final).toMatchObject({ known: 1, total: 1, completedAt: expect.any(Number) });
     for (const reportPage of [learnerReport, teacherReport]) {
       await reportPage.reload();
-      const result = reportPage.getByText(/^Dernière séance : 1 sur 1 · /);
+      const result = reportPage.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /);
       await expect(result.locator("time")).toHaveAttribute("datetime", new Date(final.completedAt).toISOString());
     }
   } finally {
@@ -540,7 +541,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(byChapter).toBeHidden();
     await expect(byConcept).toBeHidden();
-    await expect(reportPage.getByText("Paquet maîtrisé en 1 séance", { exact: true })).toBeVisible();
+    await expect(reportPage.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
 
     await toggle.focus();
     await reportPage.keyboard.press("Enter");
@@ -601,7 +602,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
     await expect(byChapter).toHaveAttribute("aria-pressed", "false");
     await byChapter.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(reportPage.getByText("Paquet maîtrisé en 1 séance", { exact: true })).toBeVisible();
+    await expect(reportPage.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
     await expect(chapters).toHaveCount(0);
   }
 
@@ -633,4 +634,40 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
   await expect(page.getByRole("button", { name: "Filtrer la progression" })).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("heading", { name: introTitle })).toBeVisible();
   await expect(page.locator(".portal-concept-chapter")).toHaveCount(0);
+});
+
+test("le premier résultat de maîtrise présente le score horodaté dans le bilan", async ({ page, browser }, info) => {
+  await signIn(page, student, deckPath);
+  await page.getByRole("button", { name: "Non", exact: true }).click();
+  await rate(page, "J’ai trouvé");
+  await rate(page, "J’ai trouvé");
+  await expect(page.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
+  await expect(page.getByText("📖 Révisions depuis la maîtrise : aucune", { exact: true })).toBeVisible();
+
+  const completedAt = Date.parse("2026-11-29T12:29:00Z");
+  const database = new DatabaseSync(join(dataDir, "progress", "progress.sqlite3"));
+  try {
+    database.prepare("UPDATE deck_progress SET state = json_set(state, '$.lastSession.completedAt', ?)").run(completedAt);
+  } finally {
+    database.close();
+  }
+
+  const context = await browser.newContext({ ...info.project.use, timezoneId: "Europe/Brussels" });
+  try {
+    const learner = await context.newPage();
+    await signIn(learner, student, "/portal/#/progression/cours/dirigeables");
+    const deck = learner.locator(".portal-item").filter({ has: learner.getByRole("heading", { name: deckTitle }) });
+    await expect(deck.locator(":scope > p")).toHaveText([
+      "💪 2 cartes maîtrisées sur 2 • 100 %",
+      "🎉 Paquet maîtrisé dès la première séance !",
+      "📖 Révisions depuis la maîtrise : aucune",
+      "📅 Dernière séance de maîtrise : 2 sur 2 · 29 nov. 2026 à 13 h 29",
+    ]);
+    await expect(deck.locator("[aria-hidden=true]")).toHaveText(["💪", "🎉", "📖", "📅"]);
+    await expect(deck.locator("time")).toHaveAttribute("datetime", "2026-11-29T12:29:00.000Z");
+    expect(await learner.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(learner.viewportSize()!.width);
+    if (info.project.use.isMobile) await deck.screenshot({ path: info.outputPath("bilan-mobile.png") });
+  } finally {
+    await context.close();
+  }
 });
