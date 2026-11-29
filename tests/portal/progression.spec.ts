@@ -430,7 +430,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
   const fourthCard = { question: "Quel câble utiliser au port ?", answer: "Le câble court" };
   const portCards = [thirdCard, fourthCard];
   const conceptTitle = "Reconnaître les balises";
-  const otherConceptTitle = "Choisir un câble";
+  const otherConceptTitle = "Choisir un câble en fonction des contraintes de longueur, de signal et de navigation dans le port";
   const introTitle = "Chapitre 0 · Introduction";
   const portTitle = "Chapitre 2 · Au port";
   const fingerprint = (deck: unknown) => createHash("sha256").update(JSON.stringify(deck)).digest("hex");
@@ -486,41 +486,75 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
   await startServer();
 
   async function checkChapterView(reportPage: Page, score: string, questions: string[]) {
-    await expect(reportPage.getByRole("radio", { name: "Par chapitre" })).toBeChecked();
+    const toggle = reportPage.getByRole("button", { name: "Filtrer la progression" });
+    const byChapter = reportPage.getByRole("button", { name: "Par chapitre", exact: true });
+    const byConcept = reportPage.getByRole("button", { name: "Par notion", exact: true });
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(byChapter).toBeHidden();
+    await expect(byConcept).toBeHidden();
     await expect(reportPage.getByText("Paquet maîtrisé en 1 séance", { exact: true })).toBeVisible();
-    await reportPage.getByRole("radio", { name: "Par notion" }).check();
-    const chapters = reportPage.locator(".portal-concept-chapter");
-    const summaries = chapters.locator(":scope > summary");
-    await expect(summaries).toHaveText([introTitle, deckTitle, portTitle]);
-    await expect(reportPage.locator(".portal-concept-chapter[open]")).toHaveCount(0);
-    await expect(reportPage.getByRole("heading", { name: conceptTitle })).toHaveCount(0);
-    const openChapter = async (index: number) => {
-      if (info.project.use.hasTouch) await summaries.nth(index).tap();
-      else await summaries.nth(index).press("Enter");
-    };
 
-    await openChapter(0);
+    await toggle.focus();
+    await reportPage.keyboard.press("Enter");
+    await expect(toggle).toHaveAttribute("aria-expanded", "true");
+    await expect(byChapter).toHaveAttribute("aria-pressed", "true");
+    await expect(byConcept).toHaveAttribute("aria-pressed", "false");
+    await reportPage.keyboard.press("Tab");
+    await expect(byChapter).toBeFocused();
+    await reportPage.keyboard.press("Escape");
+    await expect(toggle).toBeFocused();
+    await expect(byChapter).toBeHidden();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    if (info.project.use.hasTouch) {
+      await toggle.tap();
+      await reportPage.getByRole("heading", { level: 1 }).tap();
+    } else {
+      await toggle.click();
+      await reportPage.getByRole("heading", { level: 1 }).click();
+    }
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    await toggle.focus();
+    await reportPage.keyboard.press("Space");
+    await reportPage.keyboard.press("Tab");
+    await reportPage.keyboard.press("Tab");
+    await expect(byConcept).toBeFocused();
+    await reportPage.keyboard.press("Enter");
+    await expect(toggle).toBeFocused();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+
+    const chapters = reportPage.locator(".portal-concept-chapter");
+    await expect(chapters.locator(":scope > h2")).toHaveText([introTitle, deckTitle, portTitle]);
     await expect(chapters.nth(0).getByText("Aucune notion classée pour ce chapitre.")).toBeVisible();
-    await openChapter(0);
-    await openChapter(1);
+    await expect(chapters.nth(1).getByRole("heading", { name: conceptTitle })).toBeVisible();
     await expect(chapters.nth(1).getByText(score, { exact: true })).toBeVisible();
-    await expect(chapters.nth(2).getByRole("heading", { name: conceptTitle })).toHaveCount(0);
-    await chapters.nth(1).getByText(`À revoir (${questions.length})`, { exact: true }).click();
+    await expect(chapters.nth(2).getByRole("heading", { name: conceptTitle })).toBeVisible();
+    await expect(chapters.nth(2).getByRole("heading", { name: otherConceptTitle })).toBeVisible();
+    await expect(chapters.nth(2).getByText("1 sur 1 · 100 %", { exact: true })).toBeVisible();
+
+    const difficultyToggle = chapters.nth(1).locator("summary").filter({ hasText: `À revoir (${questions.length})` });
+    await difficultyToggle.focus();
+    await reportPage.keyboard.press("Enter");
     const difficulties = chapters.nth(1).locator("details[open] ul li");
     await expect(difficulties).toHaveText(questions);
     await expect(difficulties.first()).toBeVisible();
-    await openChapter(2);
-    const shared = chapters.nth(2).locator(".portal-item").filter({ has: reportPage.getByRole("heading", { name: conceptTitle }) });
+    const shared = chapters.nth(2).locator(".portal-concept").filter({ has: reportPage.getByRole("heading", { name: conceptTitle }) });
     await expect(shared.getByText("0 sur 1 · 0 %", { exact: true })).toBeVisible();
     await shared.getByText("À revoir (1)", { exact: true }).click();
     const localDifficulty = shared.locator("details[open] ul li");
     await expect(localDifficulty).toHaveText([thirdCard.question]);
     await expect(localDifficulty).toBeVisible();
-    await expect(chapters.nth(2).getByText("1 sur 1 · 100 %", { exact: true })).toBeVisible();
     await expect(reportPage.getByText(introduction.question, { exact: true })).toHaveCount(0);
     await expect.poll(() => reportPage.evaluate(() => document.documentElement.scrollWidth <= window.innerWidth)).toBe(true);
-    await openChapter(1);
-    await expect(chapters.nth(1).getByRole("heading", { name: conceptTitle })).toHaveCount(0);
+
+    await toggle.click();
+    await expect(byConcept).toHaveAttribute("aria-pressed", "true");
+    await expect(byChapter).toHaveAttribute("aria-pressed", "false");
+    await byChapter.click();
+    await expect(toggle).toHaveAttribute("aria-expanded", "false");
+    await expect(reportPage.getByText("Paquet maîtrisé en 1 séance", { exact: true })).toBeVisible();
+    await expect(chapters).toHaveCount(0);
   }
 
   await signIn(page, student, reportPath);
@@ -548,8 +582,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
   expect(reverted[1].concepts[0]).toMatchObject({ mastered: 1, total: 2, difficulties: [secondQuestion] });
   expect(reverted[2]).toEqual(newer[2]);
   await page.reload();
-  await expect(page.getByRole("radio", { name: "Par chapitre" })).toBeChecked();
+  await expect(page.getByRole("button", { name: "Filtrer la progression" })).toHaveAttribute("aria-expanded", "false");
   await expect(page.getByRole("heading", { name: introTitle })).toBeVisible();
-  await page.getByRole("radio", { name: "Par notion" }).check();
-  await expect(page.locator(".portal-concept-chapter[open]")).toHaveCount(0);
+  await expect(page.locator(".portal-concept-chapter")).toHaveCount(0);
 });

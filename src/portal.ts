@@ -296,6 +296,56 @@ function showProgressCourses(report: { name: string; courses: Named[] }, student
   replace(page, focus);
 }
 
+function progressFilter(content: HTMLElement, chapters: HTMLElement, notions: HTMLElement): HTMLElement {
+  const filter = el("div", "portal-progress-filter");
+  const toggle = el("button", "button button-outline portal-progress-toggle");
+  toggle.type = "button";
+  const label = "Filtrer la progression";
+  toggle.title = label;
+  toggle.setAttribute("aria-label", label);
+  toggle.setAttribute("aria-expanded", "false");
+  toggle.setAttribute("aria-controls", "portal-progress-choices");
+  toggle.append(icon("filter"));
+
+  const choices = el("div", "panel portal-progress-choices");
+  choices.id = "portal-progress-choices";
+  choices.hidden = true;
+  const setExpanded = (expanded: boolean) => {
+    choices.hidden = !expanded;
+    toggle.setAttribute("aria-expanded", String(expanded));
+  };
+
+  for (const [label, panel] of [["Par chapitre", chapters], ["Par notion", notions]] as const) {
+    const option = el("button", "button button-text", label);
+    option.type = "button";
+    option.setAttribute("aria-pressed", String(panel === chapters));
+    option.append(icon("check"));
+    option.addEventListener("click", () => {
+      for (const choice of choices.children) choice.setAttribute("aria-pressed", String(choice === option));
+      if (content.firstElementChild !== panel) content.replaceChildren(panel);
+      setExpanded(false);
+      toggle.focus();
+    });
+    choices.append(option);
+  }
+
+  toggle.addEventListener("click", () => setExpanded(choices.hidden));
+  document.addEventListener("keydown", event => {
+    if (event.key !== "Escape" || choices.hidden) return;
+    event.preventDefault();
+    setExpanded(false);
+    toggle.focus();
+  }, { signal: navigation.signal });
+  filter.addEventListener("focusout", event => {
+    if (event.relatedTarget instanceof Node && !filter.contains(event.relatedTarget)) setExpanded(false);
+  });
+  document.addEventListener("click", event => {
+    if (!choices.hidden && event.target instanceof Node && !filter.contains(event.target)) setExpanded(false);
+  }, { signal: navigation.signal });
+  filter.append(toggle, choices);
+  return filter;
+}
+
 function showProgress(report: ProgressReport, studentId: string | undefined, focus: boolean): void {
   const course = report.courses[0];
   if (!course) return showUnavailable(focus);
@@ -323,18 +373,17 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
   if (chapters.childElementCount) block.append(chapters);
   if (!course.decks.length) block.append(el("p", "", "Aucun paquet de flashcards pour ce cours."));
   if (course.conceptChapters?.length) {
-    const notions = el("ul", "portal-list");
+    const notions = el("div", "portal-concept-chapters");
     for (const chapter of course.conceptChapters) {
-      const row = el("li");
-      const section = el("details", "panel portal-concept-chapter");
-      section.append(el("summary", "", chapter.title));
+      const section = el("section", "portal-concept-chapter");
+      section.append(el("h2", "lite-subheading", chapter.title));
       if (chapter.concepts.length) {
-        const concepts = el("ul", "portal-list");
+        const concepts = el("ul", "portal-concept-list");
         for (const concept of chapter.concepts) {
-          const item = el("li", "portal-item");
+          const item = el("li", "portal-concept");
           const percentage = Math.floor(concept.mastered * 100 / concept.total);
-          item.append(el("h2", "", concept.title),
-            el("p", "", `${concept.mastered} sur ${concept.total} · ${percentage} %`));
+          item.append(el("h3", "", concept.title),
+            el("p", "portal-concept-score", `${concept.mastered} sur ${concept.total} · ${percentage} %`));
           if (concept.difficulties.length) {
             const details = el("details");
             const questions = el("ul");
@@ -346,28 +395,15 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
         }
         section.append(concepts);
       } else {
-        section.append(el("p", "portal-item", "Aucune notion classée pour ce chapitre."));
+        section.append(el("p", "portal-concept-empty", "Aucune notion classée pour ce chapitre."));
       }
-      row.append(section);
-      notions.append(row);
+      notions.append(section);
     }
-    const modes = el("fieldset", "portal-progress-modes");
-    modes.append(el("legend", "", "Afficher la progression"));
-    const content = el("div");
+    const content = el("div", "portal-progress-content");
     content.append(block);
-    for (const [label, byChapter] of [["Par chapitre", true], ["Par notion", false]] as const) {
-      const option = el("label");
-      const radio = el("input");
-      radio.type = "radio";
-      radio.name = "progress-view";
-      radio.checked = byChapter;
-      radio.addEventListener("change", () => {
-        content.replaceChildren(byChapter ? block : notions);
-      });
-      option.append(radio, label);
-      modes.append(option);
-    }
-    page.append(modes, content);
+    const heading = el("div", "portal-progress-heading");
+    heading.append(page.firstElementChild!, progressFilter(content, block, notions));
+    page.append(heading, content);
   } else {
     page.append(block);
   }

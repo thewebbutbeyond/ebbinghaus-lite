@@ -64,7 +64,7 @@ export function coursePage(course: Course, links: {
       for (const simulation of course.simulations) {
         if (simulation.title.split(" • ")[0] === chapter) list.append(courseRow(simulation.title, links.simulation(simulation.id)));
       }
-      group.append(el("h4", "", chapter), list);
+      group.append(el("h4", "lite-subheading", chapter), list);
       section.append(group);
     }
     page.append(section);
@@ -104,7 +104,7 @@ export function coursePage(course: Course, links: {
         if (month !== null) {
           subgroup.dataset.month = String(month);
           const name = monthName.format(new Date(Date.UTC(2000, month - 1, 1)));
-          subgroup.append(el("h4", "", name.charAt(0).toUpperCase() + name.slice(1)));
+          subgroup.append(el("h4", "lite-subheading", name.charAt(0).toUpperCase() + name.slice(1)));
         }
         const list = el("ul", "portal-list");
         for (const entry of entries) {

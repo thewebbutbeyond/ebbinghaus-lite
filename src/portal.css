@@ -122,42 +122,116 @@
   padding: 1rem;
 }
 
-.portal-progress-modes {
-  border: 0;
+.portal-progress-heading {
   display: flex;
-  flex-wrap: wrap;
-  gap: .5rem 1rem;
+  align-items: flex-start;
+  justify-content: space-between;
+  gap: 0.75rem;
+  min-width: 0;
+}
+
+.portal-progress-content {
+  min-width: 0;
+}
+
+.portal-progress-filter {
+  position: relative;
+  flex: none;
+}
+
+.portal-progress-toggle {
+  width: 44px;
+  min-height: 44px;
+  padding: 0;
+}
+
+.portal-progress-choices {
+  position: absolute;
+  z-index: 1;
+  inset-block-start: calc(100% + 0.375rem);
+  inset-inline-end: 0;
+  width: 10.5rem;
+  padding: 0.25rem;
+  background: var(--background);
+  box-shadow: 0 6px 20px oklch(0 0 0 / 0.14);
+}
+
+.portal-progress-choices .button {
+  width: 100%;
+  justify-content: space-between;
+  min-height: 44px;
+  padding-inline: 0.75rem;
+}
+
+.portal-progress-choices .button[aria-pressed="true"] {
+  background: var(--secondary);
+  color: var(--foreground);
+}
+
+.portal-progress-choices .button[aria-pressed="false"] .icon {
+  visibility: hidden;
+}
+
+.portal-concept-chapters {
+  display: grid;
+  gap: 1.125rem;
+}
+
+.portal-concept-chapter + .portal-concept-chapter {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 1.125rem;
+}
+
+.portal-concept-chapter > .lite-subheading {
+  margin-block-end: 0.5rem;
+}
+
+.portal-concept-list {
+  list-style: none;
   margin: 0;
   padding: 0;
 }
 
-.portal-progress-modes label {
-  align-items: center;
-  display: flex;
-  gap: .4rem;
+.portal-concept {
+  display: grid;
+  grid-template-columns: minmax(0, 1fr) auto;
+  align-items: baseline;
+  gap: 0.125rem 1rem;
+  padding-block: 0.45rem;
 }
 
-.portal-concept-chapter {
-  padding: 0;
-  min-width: 0;
+.portal-concept h3 {
+  font-size: 0.9375rem;
+  font-weight: 600;
+  line-height: 1.4;
 }
 
-.portal-concept-chapter summary {
-  cursor: pointer;
+.portal-concept-score,
+.portal-concept-empty,
+.portal-concept details {
+  font-size: 0.875rem;
+  color: var(--muted-foreground);
+}
+
+.portal-concept-score {
+  white-space: nowrap;
+  font-variant-numeric: tabular-nums;
+}
+
+.portal-concept details {
+  grid-column: 1 / -1;
   overflow-wrap: anywhere;
 }
 
-.portal-concept-chapter > summary {
-  padding: 0.75rem 1rem;
-  font-weight: 600;
+.portal-concept summary {
+  width: fit-content;
+  min-height: 24px;
+  cursor: pointer;
 }
 
-.portal-concept-chapter > .portal-list {
-  gap: 0;
-}
-
-.portal-concept-chapter .portal-item {
-  border-block-start: 1px solid var(--border);
+.portal-concept details ul {
+  margin-block: 0.25rem 0;
+  padding-inline-start: 1.25rem;
 }
 
 .portal-item h2,
