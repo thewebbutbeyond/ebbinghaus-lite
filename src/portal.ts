@@ -247,37 +247,38 @@ function showCourse(course: Course, focus: boolean): void {
   replace(page, focus);
 }
 
-function progressLine(label: string, decoration?: string): HTMLParagraphElement {
+function progressLine(label: string, decoration: string): HTMLParagraphElement {
   const line = el("p", "", label);
-  if (decoration) {
-    const emoji = el("span", "", decoration + " ");
-    emoji.setAttribute("aria-hidden", "true");
-    line.prepend(emoji);
-  }
+  const emoji = el("span", "", decoration + " ");
+  emoji.setAttribute("aria-hidden", "true");
+  line.prepend(emoji);
   return line;
 }
 
 function progressScore(summary: ProgressSummary): HTMLParagraphElement {
-  const { mastered, total, sessions, firstMastery } = summary;
+  const { mastered, total } = summary;
   const percentage = Math.floor(mastered * 100 / total);
   const score = `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total}`;
-  if (firstMastery !== null) return progressLine(`${score} • ${percentage} %`, "💪");
-  return progressLine(`${score} · ${percentage} % · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`);
+  return progressLine(`${score} • ${percentage} %`, "💪");
 }
 
 function progressDetails(summary: ProgressSummary): HTMLElement[] {
   const details: HTMLElement[] = [];
-  const { firstMastery, revisions, lastSession } = summary;
+  const { firstMastery, revisions, lastSession, sessions } = summary;
   if (firstMastery !== null) {
     details.push(progressLine(`Paquet maîtrisé en ${firstMastery} séance${firstMastery === 1 ? "" : "s"} !`, "🎉"));
     const revisionCount = revisions === 0 ? "aucune" : `${revisions} séance${revisions === 1 ? "" : "s"}`;
     details.push(progressLine(`Révisions depuis la maîtrise : ${revisionCount}`, "📖"));
+  } else {
+    const completed = sessions === 0 ? "Aucune séance terminée"
+      : sessions === 1 ? "1 séance terminée" : `${sessions} séances terminées`;
+    details.push(progressLine(completed, "📘"));
   }
   if (lastSession) {
     const { known, total, completedAt } = lastSession;
     const label = firstMastery === null ? "Dernière séance"
       : revisions === 0 ? "Dernière séance de maîtrise" : "Dernière séance de révision";
-    const result = progressLine(`${label} : ${known} sur ${total}`, firstMastery === null ? undefined : "📅");
+    const result = progressLine(`${label} : ${known} sur ${total}`, "📅");
     if (completedAt !== undefined) {
       const time = el("time", "", `${sessionDate.format(completedAt)} à ${sessionTime.format(completedAt).replace(":", " h ")}`);
       time.dateTime = new Date(completedAt).toISOString();

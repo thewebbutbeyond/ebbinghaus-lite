@@ -102,9 +102,9 @@ async function report(page: Page, label: string) {
   await expect(page.getByRole("heading", { name: label, exact: true })).toHaveCount(0);
 }
 
-async function checkProgress(page: Page, label: string, difficulties: string[], title = deckTitle) {
+async function checkProgress(page: Page, lines: string | string[], difficulties: string[], title = deckTitle) {
   const deck = page.locator(".portal-item").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
-  await expect(deck.getByText(label, { exact: true })).toBeVisible();
+  for (const line of [lines].flat()) await expect(deck.getByText(line, { exact: true })).toBeVisible();
   await expect(deck.locator("ul li")).toHaveText(difficulties);
 }
 
@@ -136,18 +136,18 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await expect(resumed.getByRole("button", { name: "Recommencer" })).toHaveCount(0);
       await signIn(teacherPage, teacher);
       await report(teacherPage, "Progression de " + learnerName);
-      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+      await checkProgress(teacherPage, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 Aucune séance terminée"], []);
     });
 
-    await test.step("Les deux bilans affichent 1 carte maîtrisée sur 2 · 50 % · 1 séance terminée et la seule question à revoir", async () => {
+    await test.step("Les deux bilans distinguent le score, la séance terminée et la question à revoir", async () => {
       await rate(resumed, "À revoir");
       await expect(resumed.getByRole("heading", { name: "Séance terminée" })).toBeVisible();
       await report(resumed, "Ma progression");
-      await checkProgress(resumed, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
-      await checkProgress(resumed, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", [], fullDeck);
+      await checkProgress(resumed, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 1 séance terminée"], [secondQuestion]);
+      await checkProgress(resumed, ["💪 0 carte maîtrisée sur 2 • 0 %", "📘 Aucune séance terminée"], [], fullDeck);
       await expect(resumed.getByText(/Paquet maîtrisé|Révisions depuis la maîtrise/)).toHaveCount(0);
       await teacherPage.reload();
-      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
+      await checkProgress(teacherPage, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 1 séance terminée"], [secondQuestion]);
     });
 
     await test.step("Annuler après navigation rouvre la séance et retire la difficulté", async () => {
@@ -155,9 +155,9 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await resumed.getByRole("button", { name: "Annuler" }).click();
       await expect(resumed.locator(".answer-question")).toHaveText(secondQuestion);
       await teacherPage.reload();
-      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+      await checkProgress(teacherPage, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 Aucune séance terminée"], []);
       await resumed.getByRole("button", { name: "À revoir" }).click();
-      await expect(resumed.getByText("1 carte maîtrisée sur 2 · 50 % · 1 séance terminée")).toBeVisible();
+      await expect(resumed.getByText("💪 1 carte maîtrisée sur 2 • 50 %")).toBeVisible();
     });
 
     await test.step("La deuxième séance contient une carte et les deux bilans atteignent 100 %", async () => {
@@ -189,7 +189,7 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       await resumed.getByRole("button", { name: "Annuler" }).click();
       await expect(resumed.locator(".answer-question")).toHaveText(secondQuestion);
       await teacherPage.reload();
-      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
+      await checkProgress(teacherPage, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 1 séance terminée"], [secondQuestion]);
       await resumed.getByRole("button", { name: "J’ai trouvé" }).click();
       await expect(resumed.getByText("💪 2 cartes maîtrisées sur 2 • 100 %")).toBeVisible();
     });
@@ -215,7 +215,7 @@ test("all cards can wait for the next session; concurrent replay cannot count a 
   });
   expect(summaries[1]).toEqual(summaries[0]);
   await page.reload();
-  await expect(page.getByText("0 carte maîtrisée sur 2 · 0 % · 1 séance terminée")).toBeVisible();
+  await expect(page.getByText("💪 0 carte maîtrisée sur 2 • 0 %")).toBeVisible();
   await page.getByRole("button", { name: "Séance suivante" }).click();
   await expect(page.getByText("2 cartes restantes")).toBeVisible();
   await expect(page.locator(".question-text")).toHaveText(firstQuestion);
@@ -251,11 +251,11 @@ test("unlinked accounts cannot read the student report or change student progres
     await thirdPage.goto(origin + "/portal/#/progression/alice");
     await expect(thirdPage.getByRole("heading", { name: "Ressource indisponible" })).toBeVisible();
     await report(thirdPage, "Ma progression");
-    await checkProgress(thirdPage, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", []);
+    await checkProgress(thirdPage, ["💪 0 carte maîtrisée sur 2 • 0 %", "📘 Aucune séance terminée"], []);
     expect((await command(thirdPage, "ordered", 0)).status()).toBe(200);
     expect((await command(thirdPage, "again", 1)).status()).toBe(200);
     await report(teacherPage, "Progression de " + learnerName);
-    await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+    await checkProgress(teacherPage, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 Aucune séance terminée"], []);
   } finally {
     await Promise.all([thirdContext.close(), teacherContext.close()]);
   }
@@ -281,7 +281,7 @@ test("a changed deck retains its saved progress and other decks stay available",
   await expect(page.getByRole("heading", { name: "Paquet modifié" })).toBeVisible();
   expect((await command(page, "known", 2)).status()).toBe(409);
   await report(page, "Ma progression");
-  await checkProgress(page, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", [], fullDeck);
+  await checkProgress(page, ["💪 0 carte maîtrisée sur 2 • 0 %", "📘 Aucune séance terminée"], [], fullDeck);
 
   await stopServer();
   await writeFile(deckFile, original);
@@ -289,7 +289,7 @@ test("a changed deck retains its saved progress and other decks stay available",
   await signIn(page, student, deckPath);
   await expect(page.locator(".question-text")).toHaveText(secondQuestion);
   await report(page, "Ma progression");
-  await checkProgress(page, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+  await checkProgress(page, ["💪 1 carte maîtrisée sur 2 • 50 %", "📘 Aucune séance terminée"], []);
 });
 
 test("le professeur consulte le catalogue entier et les cartes, l’élève retrouve ses cours attribués", async ({ page, browser }, info) => {
@@ -425,7 +425,7 @@ test("la dernière séance conserve son score et sa date lors d’une reprise ou
 
     const database = new DatabaseSync(join(dataDir, "progress", "progress.sqlite3"));
     const prior = { known: 9, total: 10, completedAt: Date.parse("2026-11-29T17:42:00Z") };
-    const score = "Dernière séance : 9 sur 10";
+    const score = "📅 Dernière séance : 9 sur 10";
     const checkPrior = async () => {
       await learnerReport.reload();
       await teacherReport.reload();
@@ -450,7 +450,7 @@ test("la dernière séance conserve son score et sa date lors d’une reprise ou
     await checkPrior();
 
     await rate(page, "À revoir");
-    await expect(page.getByText(/^Dernière séance : 0 sur 1 · /)).toBeVisible();
+    await expect(page.getByText(/^📅 Dernière séance : 0 sur 1 · /)).toBeVisible();
     expect(await lastSession()).toMatchObject({ known: 0, total: 1, completedAt: expect.any(Number) });
     await page.reload();
     await page.getByRole("button", { name: "Annuler" }).click();
