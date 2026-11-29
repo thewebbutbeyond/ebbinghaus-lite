@@ -72,8 +72,9 @@ le démarrage pour éviter de distribuer un paquet incomplet.
 
 1. Ouvre **Mes cours** et connecte-toi avec Alice. Ouvre **Navigation des
    dirigeables**, puis **Balises et amarrage**. Révèle une réponse, essaie
-   **À revoir** et **Annuler**, puis termine le paquet. Une actualisation
-   recommence le paquet à l’écran de mélange.
+   **À revoir** et **Annuler**. Une actualisation reprend à la prochaine
+   carte de la séance. Une fois la séance finie, ouvre le menu **Compte**, puis **Ma progression** pour consulter le bilan. La séance suivante propose les
+   cartes marquées **À revoir**.
 2. Reviens au cours. Ouvre la **Fiche de navigation**, lis ses deux pages,
    puis télécharge-la. Vérifie son nom dans les téléchargements. Ouvre
    séparément **Sujet** et **Corrigé** de l’**Exercice 1**.
@@ -93,11 +94,41 @@ Le serveur écoute uniquement sur le Mac. Tu peux faire le parcours sur Safari
 Mac. La lecture et le téléchargement sur un vrai iPhone restent un contrôle
 distinct à faire quand un accès de test pour l’iPhone sera disponible.
 
+## Rattacher un compte enseignant
+
+Dans le manifeste privé, ajoute `progressStudents` au compte enseignant
+existant. Ce tableau contient les identifiants `accounts[].id` des élèves
+autorisés. Ajoute `displayName` à chaque compte élève pour personnaliser son
+entrée dans le menu Compte. Cet exemple fictif montre les champs à ajouter
+à deux comptes déjà présents.
+
+```json
+[
+  { "id": "alice", "displayName": "Lina" },
+  { "id": "prof", "progressStudents": ["alice"] }
+]
+```
+
+Conserve les autres champs de ces comptes. Redémarre le portail après avoir
+modifié le manifeste. Une attribution de cours donne accès aux révisions du
+compte connecté. Le rattachement `progressStudents` donne un droit de lecture
+sur les bilans des seuls élèves listés, sans attribution de cours au professeur.
+
+Le portail crée `progress/progress.sqlite3` dans le dossier de données privées
+(`EBBINGHAUS_PORTAL_DATA_DIR` ou `.portal-data.local`). Le compte système du
+portail doit pouvoir y écrire. Sauvegarde le répertoire `progress/` avec ce
+dossier, portail arrêté. Conserve les identifiants de compte, de cours et de
+paquet. Modifier le texte ou l’ordre des cartes d’un paquet suspend l’accès à
+la progression existante jusqu’à restauration des cartes dans leur ordre
+d’origine. Publie sous un autre identifiant si la nouvelle version doit
+commencer une progression distincte.
+
 ## Où se fait la séparation
 
 Une page Vite peut afficher un cours, mais seul le serveur décide qui peut le
 lire. Il vérifie la session et l’attribution à chaque requête de cours, de
 paquet ou de PDF. Le navigateur garde les cartes privées en mémoire pour la
-révision. La sauvegarde d’onglet du viewer reste réservée aux imports locaux.
+révision. Le serveur sauvegarde la progression du portail après chaque
+réponse. La sauvegarde d’onglet du viewer reste réservée aux imports locaux.
 La déconnexion ferme l’accès côté serveur ; elle ne retire pas un PDF déjà
 enregistré sur l’appareil.

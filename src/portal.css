@@ -9,8 +9,53 @@
   text-decoration: none;
 }
 
-.portal-logout {
+.portal-account {
+  position: relative;
   margin-inline-start: auto;
+  z-index: 1;
+}
+
+.portal-account summary {
+  cursor: pointer;
+  list-style: none;
+  padding: 0;
+  width: 44px;
+  height: 44px;
+  min-height: 0;
+  border-radius: 50%;
+}
+
+.portal-account summary .icon {
+  width: 24px;
+  height: 24px;
+}
+
+.portal-account summary::-webkit-details-marker {
+  display: none;
+}
+
+.portal-account-menu {
+  position: absolute;
+  inset-inline-end: 0;
+  display: grid;
+  gap: 0.25rem;
+  min-width: 12rem;
+  max-width: calc(100vw - 2rem);
+  width: max-content;
+  padding: 0.5rem;
+}
+
+#portal-progress-links {
+  display: grid;
+}
+
+.portal-account-menu .button {
+  justify-content: flex-start;
+  text-align: start;
+  overflow-wrap: anywhere;
+}
+
+.portal-logout {
   white-space: nowrap;
   color: var(--destructive);
 }
@@ -64,6 +109,7 @@
 .portal-section {
   display: grid;
   gap: 0.75rem;
+  margin-block-start: 0.75rem;
 }
 
 .portal-section h2 {
@@ -76,6 +122,7 @@
   padding: 1rem;
 }
 
+.portal-item h2,
 .portal-item h3 {
   font-size: 1rem;
 }
@@ -93,15 +140,19 @@
   overflow-wrap: anywhere;
 }
 
-.portal-download {
-  width: 48px;
-  padding: 0;
-}
-
 .portal-login {
   max-width: 25rem;
   width: 100%;
   justify-self: center;
+}
+
+.portal-access {
+  max-width: 32rem;
+  padding-inline: clamp(1rem, 5vw, 2.5rem);
+}
+
+.portal-access :is(p:not(.notice), label) {
+  color: var(--muted-foreground);
 }
 
 .portal-login,
@@ -110,17 +161,29 @@
   gap: 0.5rem;
 }
 
-.portal-login input {
+.portal-login input:not([type="checkbox"]) {
   width: 100%;
   min-height: 44px;
   border: 1px solid currentColor;
   border-radius: 0.45rem;
   background: transparent;
   padding: 0.5rem 0.75rem;
-  color: inherit;
+  color: var(--foreground);
   font: inherit;
 }
 
 .portal-login button {
   margin-block-start: 0.5rem;
+}
+
+.portal-login .access-note {
+  font-size: 0.875rem;
+}
+
+.portal-login .access-note a {
+  color: var(--foreground);
+}
+
+.portal-login .access-note a:is(:hover, :focus) {
+  text-decoration: underline;
 }

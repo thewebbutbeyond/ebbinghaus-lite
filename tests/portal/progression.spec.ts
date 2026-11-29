@@ -1,0 +1,304 @@
+import { expect, test, type Page } from "@playwright/test";
+import { once } from "node:events";
+import { mkdtemp, readFile, rm, writeFile } from "node:fs/promises";
+import type { Server } from "node:http";
+import { tmpdir } from "node:os";
+import { join, resolve } from "node:path";
+import { createCredentials } from "../../server/account.ts";
+import { createDemoData, deckTitle, demoTitle, otherTitle } from "../../server/demo.ts";
+import { createPortalServer } from "../../server/http.ts";
+import type { ReviewAction } from "../../src/progression.ts";
+
+const deckPath = "/portal/#/cours/dirigeables/paquet/balises";
+const reviewPath = "/api/courses/dirigeables/progress/balises";
+const firstQuestion = "Que signale la balise violette ?";
+const secondQuestion = "Quand vérifier le câble ?";
+const fullDeck = "Révision complète fictive";
+type Credentials = { email: string; password: string };
+
+let root: string;
+let dataDir: string;
+let server: Server;
+let origin: string;
+let student: Credentials;
+let teacher: Credentials;
+let third: Credentials;
+
+async function startServer() {
+  server = await createPortalServer({ dataDir, distDir: resolve("dist-portal") });
+  server.listen(0, "127.0.0.1");
+  await once(server, "listening");
+  const address = server.address();
+  if (!address || typeof address === "string") throw new Error("Missing local server address");
+  origin = "http://127.0.0.1:" + address.port;
+}
+
+async function stopServer() {
+  if (server?.listening) await new Promise<void>((resolve, reject) =>
+    server.close(error => error ? reject(error) : resolve()));
+}
+
+test.beforeEach(async () => {
+  root = await mkdtemp(join(tmpdir(), "ebbinghaus-progression-test-"));
+  dataDir = join(root, "private");
+  const [alice, sam] = await createDemoData(dataDir);
+  student = alice!;
+  third = sam!;
+  const { password, passwordHash } = await createCredentials();
+  teacher = { email: "teacher@example.test", password };
+  const manifestPath = join(dataDir, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
+  manifest.accounts.find((account: { id: string }) => account.id === "alice").displayName = "Lina";
+  manifest.accounts.push({ id: "teacher", email: teacher.email, passwordHash, role: "teacher", progressStudents: ["alice"] });
+  manifest.assignments.push({ accountId: "sam", courseId: "dirigeables" });
+  manifest.assignments.push({ accountId: "alice", courseId: "phares" });
+  manifest.courses.push({ id: "inedit", title: "Cours non attribué" });
+  manifest.courses[0].decks.push({ id: "complete", title: fullDeck, file: "supports/balises.json" });
+  await writeFile(manifestPath, JSON.stringify(manifest));
+  await startServer();
+});
+
+test.afterEach(async () => {
+  await stopServer();
+  if (root) await rm(root, { recursive: true, force: true });
+});
+
+async function signIn(page: Page, user: Credentials, path = "/portal/") {
+  await page.goto(origin + path);
+  await page.getByLabel("Nom d’utilisateur").fill(user.email);
+  await page.getByLabel("Mot de passe").fill(user.password);
+  await page.getByRole("button", { name: "Se connecter" }).click();
+  await expect(page).toHaveURL(origin + path);
+}
+
+async function report(page: Page, label: string) {
+  await page.locator("#portal-account > summary").click();
+  if (label === "Ma progression") {
+    await page.getByRole("link", { name: label, exact: true }).click();
+    await expect(page.locator("#portal-back")).toBeHidden();
+  } else {
+    await page.getByRole("link", { name: "Mes élèves" }).click();
+    await page.getByRole("link", { name: "Ouvrir — Lina" }).click();
+    await expect(page.locator("#portal-back")).toHaveText("Mes élèves");
+    await page.locator("#portal-back").click();
+    await page.getByRole("link", { name: "Ouvrir — Lina" }).click();
+  }
+  await expect(page.getByRole("heading", { name: label, exact: true })).toBeVisible();
+  await expect(page.getByRole("heading", { name: deckTitle })).toHaveCount(0);
+  await page.getByRole("link", { name: "Ouvrir — " + otherTitle }).click();
+  await expect(page.getByText("Aucun paquet de flashcards pour ce cours.")).toBeVisible();
+  await page.locator("#portal-back").click();
+  await page.getByRole("link", { name: "Ouvrir — " + demoTitle }).click();
+  await expect(page.getByRole("heading", { name: demoTitle, exact: true })).toBeVisible();
+  await expect(page.locator("#portal-back")).toHaveText(label);
+  await expect(page.getByRole("heading", { name: label, exact: true })).toHaveCount(0);
+}
+
+async function checkProgress(page: Page, label: string, difficulties: string[], title = deckTitle) {
+  const deck = page.locator(".portal-item").filter({ has: page.getByRole("heading", { name: title, exact: true }) });
+  await expect(deck.getByText(label, { exact: true })).toBeVisible();
+  await expect(deck.locator("ul li")).toHaveText(difficulties);
+}
+
+async function rate(page: Page, label: "J’ai trouvé" | "À revoir") {
+  await page.getByRole("button", { name: /Révéler la réponse/ }).click();
+  await page.getByRole("button", { name: label, exact: true }).click();
+}
+
+async function command(page: Page, action: ReviewAction, revision: number, path = reviewPath) {
+  return page.request.post(origin + path, { headers: { Origin: origin }, data: { action, revision } });
+}
+
+test("two accounts see 50% in one session, then 100% in two sessions, with cross-device resume and durable undo", async ({ page, browser }, info) => {
+  const otherDevice = await browser.newContext(info.project.use);
+  const teacherContext = await browser.newContext(info.project.use);
+  const teacherPage = await teacherContext.newPage();
+  const resumed = await otherDevice.newPage();
+  try {
+    await test.step("Première réponse enregistrée, prochaine carte reprise dans un autre contexte", async () => {
+      await signIn(page, student, deckPath);
+      await page.getByRole("button", { name: "Non", exact: true }).click();
+      await expect(page.locator(".question-text")).toHaveText(firstQuestion);
+      await rate(page, "J’ai trouvé");
+      await expect(page.locator(".question-text")).toHaveText(secondQuestion);
+      await page.close();
+      await signIn(resumed, student, deckPath);
+      await expect(resumed.locator(".question-text")).toHaveText(secondQuestion);
+      await expect(resumed.getByText("1 carte restante")).toBeVisible();
+      await expect(resumed.getByRole("button", { name: "Recommencer" })).toHaveCount(0);
+      await signIn(teacherPage, teacher);
+      await report(teacherPage, "Progression de Lina");
+      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+    });
+
+    await test.step("Les deux bilans affichent 1 carte maîtrisée sur 2 · 50 % · 1 séance terminée et la seule question à revoir", async () => {
+      await rate(resumed, "À revoir");
+      await expect(resumed.getByRole("heading", { name: "Séance terminée" })).toBeVisible();
+      await report(resumed, "Ma progression");
+      await checkProgress(resumed, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
+      await checkProgress(resumed, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", [], fullDeck);
+      await teacherPage.reload();
+      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
+    });
+
+    await test.step("Annuler après navigation rouvre la séance et retire la difficulté", async () => {
+      await resumed.goto(origin + deckPath);
+      await resumed.getByRole("button", { name: "Annuler" }).click();
+      await expect(resumed.locator(".answer-question")).toHaveText(secondQuestion);
+      await teacherPage.reload();
+      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+      await resumed.getByRole("button", { name: "À revoir" }).click();
+      await expect(resumed.getByText("1 carte maîtrisée sur 2 · 50 % · 1 séance terminée")).toBeVisible();
+    });
+
+    await test.step("La deuxième séance contient une carte et les deux bilans atteignent 100 %", async () => {
+      await resumed.getByRole("button", { name: "Séance suivante" }).click();
+      await expect(resumed.locator(".question-text")).toHaveText(secondQuestion);
+      await expect(resumed.getByText("1 carte restante")).toBeVisible();
+      await rate(resumed, "J’ai trouvé");
+      await expect(resumed.getByRole("heading", { name: "Paquet terminé" })).toBeVisible();
+      await expect(resumed.getByRole("button", { name: "Séance suivante" })).toHaveCount(0);
+      await report(resumed, "Ma progression");
+      await checkProgress(resumed, "2 cartes maîtrisées sur 2 · 100 % · 2 séances terminées", []);
+      await teacherPage.reload();
+      await checkProgress(teacherPage, "2 cartes maîtrisées sur 2 · 100 % · 2 séances terminées", []);
+    });
+
+    await test.step("Un serveur recréé avec le même dossier retrouve les deux bilans et l’annulation finale", async () => {
+      await stopServer();
+      await startServer();
+      await signIn(resumed, student, "/portal/#/progression/cours/dirigeables");
+      await checkProgress(resumed, "2 cartes maîtrisées sur 2 · 100 % · 2 séances terminées", []);
+      await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
+      await checkProgress(teacherPage, "2 cartes maîtrisées sur 2 · 100 % · 2 séances terminées", []);
+      await resumed.goto(origin + deckPath);
+      await resumed.getByRole("button", { name: "Annuler" }).click();
+      await expect(resumed.locator(".answer-question")).toHaveText(secondQuestion);
+      await teacherPage.reload();
+      await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 1 séance terminée", [secondQuestion]);
+      await resumed.getByRole("button", { name: "J’ai trouvé" }).click();
+      await expect(resumed.getByText("2 cartes maîtrisées sur 2 · 100 % · 2 séances terminées")).toBeVisible();
+    });
+  } finally {
+    await Promise.all([otherDevice.close(), teacherContext.close()]);
+  }
+});
+
+test("all cards can wait for the next session; concurrent replay cannot count a session twice", async ({ page }) => {
+  await signIn(page, student, deckPath);
+  await page.getByRole("button", { name: "Oui", exact: true }).click();
+  const first = await page.locator(".question-text").textContent();
+  expect([firstQuestion, secondQuestion]).toContain(first);
+  await rate(page, "À revoir");
+  await expect(page.locator(".question-text")).toHaveText(first === firstQuestion ? secondQuestion : firstQuestion);
+  const current = await (await page.request.get(origin + reviewPath)).json();
+  const results = await Promise.all([command(page, "again", current.progress.revision), command(page, "again", current.progress.revision)]);
+  expect(results.map(result => result.status()).sort()).toEqual([200, 409]);
+  for (const result of results) {
+    expect((await result.json()).summary).toEqual({
+      mastered: 0, total: 2, sessions: 1, difficulties: [firstQuestion, secondQuestion],
+    });
+  }
+  await page.reload();
+  await expect(page.getByText("0 carte maîtrisée sur 2 · 0 % · 1 séance terminée")).toBeVisible();
+  await page.getByRole("button", { name: "Séance suivante" }).click();
+  await expect(page.getByText("2 cartes restantes")).toBeVisible();
+  await expect(page.locator(".question-text")).toHaveText(firstQuestion);
+  await page.getByRole("button", { name: "Annuler" }).click();
+  await expect(page.locator(".answer-question")).toHaveText(first === firstQuestion ? secondQuestion : firstQuestion);
+  expect((await command(page, "again", current.progress.revision)).status()).toBe(409);
+  const reopened = await (await page.request.get(origin + reviewPath)).json();
+  expect(reopened.progress.summary.sessions).toBe(0);
+  expect(reopened.progress.summary.difficulties).toEqual([first]);
+});
+
+test("unlinked accounts cannot read the student report or change student progress", async ({ page, browser, request }, info) => {
+  const teacherContext = await browser.newContext(info.project.use);
+  const thirdContext = await browser.newContext(info.project.use);
+  try {
+    const teacherPage = await teacherContext.newPage();
+    const thirdPage = await thirdContext.newPage();
+    await signIn(page, student, deckPath);
+    await page.getByRole("button", { name: "Non", exact: true }).click();
+    await rate(page, "J’ai trouvé");
+    await expect(page.locator(".question-text")).toHaveText(secondQuestion);
+    await signIn(teacherPage, teacher);
+    await signIn(thirdPage, third);
+    expect((await request.get(origin + "/api/progress")).status()).toBe(401);
+    expect((await request.get(origin + reviewPath)).status()).toBe(401);
+    expect((await thirdPage.request.get(origin + "/api/progress/alice")).status()).toBe(404);
+    expect((await teacherPage.request.get(origin + "/api/progress/sam")).status()).toBe(404);
+    expect((await page.request.get(origin + "/api/progress/sam")).status()).toBe(404);
+    expect((await command(teacherPage, "known", 2)).status()).toBe(404);
+    expect((await command(thirdPage, "known", 2, "/api/progress/alice")).status()).toBe(404);
+    expect((await page.request.post(origin + reviewPath, { data: { action: "known", revision: 2 } })).status()).toBe(403);
+    await thirdPage.goto(origin + "/portal/#/progression/alice");
+    await expect(thirdPage.getByRole("heading", { name: "Ressource indisponible" })).toBeVisible();
+    await report(thirdPage, "Ma progression");
+    await checkProgress(thirdPage, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", []);
+    expect((await command(thirdPage, "ordered", 0)).status()).toBe(200);
+    expect((await command(thirdPage, "again", 1)).status()).toBe(200);
+    await report(teacherPage, "Progression de Lina");
+    await checkProgress(teacherPage, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+  } finally {
+    await Promise.all([thirdContext.close(), teacherContext.close()]);
+  }
+});
+
+test("a changed deck retains its saved progress and other decks stay available", async ({ page }) => {
+  await signIn(page, student, deckPath);
+  await page.getByRole("button", { name: "Non", exact: true }).click();
+  await rate(page, "J’ai trouvé");
+  await expect(page.locator(".question-text")).toHaveText(secondQuestion);
+  const deckFile = join(dataDir, "supports", "balises.json");
+  const original = await readFile(deckFile, "utf8");
+  const separateDeckFile = join(dataDir, "supports", "complete.json");
+  await writeFile(separateDeckFile, original);
+  const manifestFile = join(dataDir, "manifest.json");
+  const manifest = JSON.parse(await readFile(manifestFile, "utf8"));
+  manifest.courses[0].decks.find((deck: { id: string }) => deck.id === "complete").file = "supports/complete.json";
+  await writeFile(manifestFile, JSON.stringify(manifest));
+  await stopServer();
+  await writeFile(deckFile, JSON.stringify(JSON.parse(original).reverse()));
+  await startServer();
+  await signIn(page, student, deckPath);
+  await expect(page.getByRole("heading", { name: "Paquet modifié" })).toBeVisible();
+  expect((await command(page, "known", 2)).status()).toBe(409);
+  await report(page, "Ma progression");
+  await checkProgress(page, "0 carte maîtrisée sur 2 · 0 % · 0 séances terminées", [], fullDeck);
+
+  await stopServer();
+  await writeFile(deckFile, original);
+  await startServer();
+  await signIn(page, student, deckPath);
+  await expect(page.locator(".question-text")).toHaveText(secondQuestion);
+  await report(page, "Ma progression");
+  await checkProgress(page, "1 carte maîtrisée sur 2 · 50 % · 0 séances terminées", []);
+});
+
+test("le professeur consulte le catalogue entier et les cartes, l’élève retrouve ses cours attribués", async ({ page, browser }, info) => {
+  await signIn(page, teacher);
+  const open = (title: string) => page.getByRole("link", { name: "Ouvrir — " + title });
+  await open("Cours non attribué").click();
+  await expect(page.getByRole("heading", { name: "Cours non attribué" })).toBeVisible();
+  await page.locator("#portal-account > summary").click();
+  await page.getByRole("navigation", { name: "Compte" }).getByRole("link", { name: "Mes cours" }).click();
+  await open(demoTitle).click();
+  await open(deckTitle).click();
+  await page.getByText(firstQuestion, { exact: true }).click();
+  await expect(page.getByText("Une aire d’amarrage libre.")).toBeVisible();
+  await report(page, "Progression de Lina");
+  const pupil = await browser.newContext(info.project.use);
+  try {
+    const learner = await pupil.newPage();
+    await signIn(learner, student);
+    await expect(learner.getByRole("link", { name: "Ouvrir — " + demoTitle })).toBeVisible();
+    await expect(learner.getByText("Cours non attribué")).toHaveCount(0);
+    await report(learner, "Ma progression");
+    await learner.locator("#portal-account > summary").click();
+    await learner.getByRole("navigation", { name: "Compte" }).getByRole("link", { name: "Mes cours" }).click();
+    await expect(learner.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+  } finally {
+    await pupil.close();
+  }
+});

@@ -1,3 +1,4 @@
+import type { Card } from "./import.ts";
 import { rate, reveal, start, undo, type Session } from "./session.ts";
 import { icon, type IconName } from "./icons.ts";
 
@@ -21,9 +22,9 @@ export function countLabel(count: number): string {
   return `${count} carte${count === 1 ? "" : "s"}`;
 }
 
-function deckHeading(session: Exclude<Session, { kind: "empty" }>): HTMLElement {
+function deckHeading(name: string): HTMLElement {
   const heading = el("div", "deck-heading");
-  heading.append(el("p", "filename", session.name));
+  heading.append(el("p", "filename", name));
   return heading;
 }
 
@@ -32,6 +33,10 @@ export function renderReview(
   mode: "standalone" | "portal",
 ): HTMLElement {
   const portal = mode === "portal";
+  if (session.kind === "question" || session.kind === "answer") {
+    return renderCard(session.name, session.kind, session.cards[session.queue[0]!]!,
+      session.queue.length, !!session.undo, mode);
+  }
   const section = el("section", `screen screen-${session.kind}`);
   if (session.kind === "ready") {
     const panel = el("div", "panel ready-panel");
@@ -42,7 +47,7 @@ export function renderReview(
     panel.append(buttons);
     section.append(panel);
   } else if (session.kind === "complete") {
-    section.append(deckHeading(session));
+    section.append(deckHeading(session.name));
     const panel = el("div", "panel complete-panel");
     panel.append(el("h1", "", "Paquet terminé"));
     const buttons = el("div", "choice-actions");
@@ -51,43 +56,50 @@ export function renderReview(
     panel.append(buttons);
     section.append(panel);
     if (session.undo) section.append(action("Annuler", "undo", "button-text", "undo"));
-  } else {
-    const card = session.cards[session.queue[0]!]!;
-    const top = el("div", "review-top");
-    top.append(deckHeading(session));
-    const counter = el("p", "remaining", `${countLabel(session.queue.length)} restante${session.queue.length === 1 ? "" : "s"}`);
-    counter.setAttribute("role", "status");
-    top.append(counter);
-    section.append(top);
-    if (session.kind === "question") {
-      section.append(el("h1", "sr-only", "Ta question"));
-      const cardButton = action("", "reveal", "flashcard card-button");
-      cardButton.append(el("span", "eyebrow", "QUESTION"), el("span", "card-text question-text", card.question),
-        el("span", "reveal-hint", "Révéler la réponse"));
-      section.append(cardButton);
-    } else {
-      section.append(el("h1", "sr-only", "Ta réponse"));
-      const panel = el("div", "flashcard answer-card");
-      panel.append(el("p", "eyebrow", "QUESTION"), el("p", "card-text answer-question", card.question));
-      const answer = el("div", "answer-section");
-      answer.id = "revealed-answer";
-      answer.tabIndex = -1;
-      answer.setAttribute("role", "region");
-      answer.setAttribute("aria-label", "Réponse");
-      answer.append(el("p", "eyebrow", "RÉPONSE"), el("p", "card-text answer-text", card.answer));
-      panel.append(answer);
-      const buttons = el("div", "rating-actions");
-      buttons.setAttribute("aria-label", "Évaluer ta réponse");
-      buttons.append(action("J’ai trouvé", "known", "button-success"), action("À revoir", "again", "button-danger"));
-      section.append(panel, buttons);
-    }
-    const secondary = el("nav", "secondary-actions");
-    secondary.setAttribute("aria-label", "Navigation du paquet");
-    if (!portal) secondary.append(action("Accueil", "home", "button-text", "home"));
-    if (session.undo) secondary.append(action("Annuler", "undo", "button-text", "undo"));
-    secondary.append(action("Recommencer", "restart", "button-text", "restart"));
-    section.append(secondary);
   }
+  return section;
+}
+
+export function renderCard(
+  name: string, kind: "question" | "answer", card: Card, remaining: number, canUndo: boolean,
+  mode: "standalone" | "portal" | "tracked",
+): HTMLElement {
+  const section = el("section", `screen screen-${kind}`);
+  const top = el("div", "review-top");
+  top.append(deckHeading(name));
+  const counter = el("p", "remaining", `${countLabel(remaining)} restante${remaining === 1 ? "" : "s"}`);
+  counter.setAttribute("role", "status");
+  top.append(counter);
+  section.append(top);
+  if (kind === "question") {
+    section.append(el("h1", "sr-only", "Ta question"));
+    const cardButton = action("", "reveal", "flashcard card-button");
+    cardButton.append(el("span", "eyebrow", "QUESTION"), el("span", "card-text question-text", card.question),
+      el("span", "reveal-hint", "Révéler la réponse"));
+    section.append(cardButton);
+  } else {
+    section.append(el("h1", "sr-only", "Ta réponse"));
+    const panel = el("div", "flashcard answer-card");
+    panel.append(el("p", "eyebrow", "QUESTION"), el("p", "card-text answer-question", card.question));
+    const answer = el("div", "answer-section");
+    answer.id = "revealed-answer";
+    answer.tabIndex = -1;
+    answer.setAttribute("role", "region");
+    answer.setAttribute("aria-label", "Réponse");
+    answer.append(el("p", "eyebrow", "RÉPONSE"), el("p", "card-text answer-text", card.answer));
+    panel.append(answer);
+    const buttons = el("div", "rating-actions");
+    buttons.setAttribute("aria-label", "Évaluer ta réponse");
+    buttons.append(action("J’ai trouvé", "known", "button-success"), action("À revoir", "again", "button-danger"));
+    section.append(panel, buttons);
+  }
+  const secondary = el("nav", "secondary-actions");
+  secondary.setAttribute("aria-label", "Navigation du paquet");
+  if (mode === "standalone") secondary.append(action("Accueil", "home", "button-text", "home"));
+  if (canUndo) secondary.append(action("Annuler", "undo", "button-text", "undo"));
+  if (mode !== "tracked") secondary.append(action("Recommencer", "restart", "button-text", "restart"));
+  if (secondary.childElementCount) section.append(secondary);
+
   return section;
 }
 

@@ -1,31 +1,15 @@
 /// <reference types="vite/client" />
-import { createSignatureView } from "./signature-example-view.ts";
-import { createSharedKeyView } from "./shared-key-example-view.ts";
+import { coursePage, courseRow } from "./course-page.ts";
+import { simulationViews } from "./simulation-views.ts";
 import { icon } from "./icons.ts";
 import { ArchiveAccess } from "./archive-access.ts";
 import { ArchivePasswordError } from "./archive.ts";
-import { createDdosView } from "./ddos-view.ts";
-import { createSessionView } from "./session-example-view.ts";
-import { createScytaleView } from "./scytale-view.ts";
-import { createPhishingView } from "./phishing-example-view.ts";
-import { createWillView } from "./will-example-view.ts";
-import { createPaddingView } from "./padding-example-view.ts";
 import { parseDeck } from "./import.ts";
-import { catalog, methodSheetTitle, type Course, type Resource, type Simulation } from "./lite-catalog.ts";
+import { catalog, type Course, type Resource, type Simulation } from "./lite-catalog.ts";
 import { action, el, renderReview, reviewAction } from "./review-view.ts";
 import { restart, type Session } from "./session.ts";
 
 type Named = Readonly<{ id: string; title: string }>;
-const simulationViews: Record<Simulation["id"], (signal: AbortSignal, title: string) => HTMLElement> = {
-  ddos: createDdosView,
-  "session-volee": createSessionView,
-  scytale: createScytaleView,
-  phishing: createPhishingView,
-  testament: createWillView,
-  "blocs-bourrage": createPaddingView,
-  "cle-partagee": createSharedKeyView,
-  signature: createSignatureView,
-};
 type Crumb = Readonly<{ title: string; href: string }>;
 type Route = { kind: "landing" } | { kind: "list"; crumbs: Crumb[]; entries: readonly Named[] } |
   { kind: "archive"; crumbs: Crumb[]; archive: string } |
@@ -41,7 +25,6 @@ const back = document.querySelector<HTMLAnchorElement>("#lite-back")!;
 const breadcrumbs = document.querySelector<HTMLElement>("#lite-breadcrumbs")!;
 const restartDialog = document.querySelector<HTMLDialogElement>("#lite-restart")!;
 const home: Crumb = { title: "Institutions", href: "#/" };
-const courseDate = new Intl.DateTimeFormat("fr-BE", { dateStyle: "long", timeZone: "UTC" });
 const archiveAccess = new ArchiveAccess();
 const resourceArchives = new Map(catalog.flatMap(institution => institution.departments.flatMap(department =>
   department.courses.flatMap(course => [...course.decks, ...course.sheets, ...course.corrections]
@@ -191,107 +174,6 @@ function showArchive(id: string, signal: AbortSignal, focus: boolean): void {
   show(page, focus);
 }
 
-function row(title: string, href: string, resource?: Resource): HTMLLIElement {
-  const item = el("li", "panel portal-item");
-  const layout = el("div", "portal-resource-row " + (resource ? "lite-document-row" : "lite-navigation-row"));
-  const label = resource ? "Ouvrir dans un nouvel onglet" : "Ouvrir";
-  const open = link(resource ? label : "", href, "button button-small button-outline");
-  open.setAttribute("aria-label", label + " — " + title);
-  open.append(icon(resource ? "arrowUpRight" : "chevronRight"));
-  layout.append(el("span", "portal-resource-name", title));
-  if (resource) {
-    open.target = "_blank";
-    open.rel = "noopener noreferrer";
-    const download = link("", href, "button button-small button-outline portal-download");
-    download.setAttribute("aria-label", "Télécharger — " + title);
-    download.download = resource.path.split("/").at(-1)!;
-    download.title = "Télécharger";
-    download.append(icon("download"));
-    const actions = el("div", "portal-document-actions");
-    actions.append(open, download);
-    layout.append(actions);
-  } else {
-    open.classList.add("lite-chevron");
-    open.title = label;
-    layout.append(open);
-  }
-  item.append(layout);
-  return item;
-}
-
-function showCourse(course: Course, href: string, focus: boolean): void {
-  const page = screen(course.title);
-  const updated = el("p", "lite-course-updated", "Dernière mise à jour : ");
-  const date = el("time", "", courseDate.format(new Date(course.updatedOn)));
-  date.dateTime = course.updatedOn;
-  updated.append(date);
-  page.append(updated);
-  if (course.simulations?.length) {
-    const section = el("section", "portal-section");
-    section.append(el("h2", "", "Exemples interactifs"));
-    for (const chapter of new Set(course.simulations.map(({ title }) => title.split(" • ")[0]))) {
-      const group = el("div", "lite-correction-month");
-      const list = el("ul", "portal-list");
-      for (const simulation of course.simulations) {
-        if (simulation.title.split(" • ")[0] === chapter) list.append(row(simulation.title, href + "/simulations/" + simulation.id));
-      }
-      group.append(el("h4", "", chapter), list);
-      section.append(group);
-    }
-    page.append(section);
-  }
-  for (const [label, resources, isDeck] of [
-    ["Flashcards", course.decks, true],
-    [methodSheetTitle, course.sheets, false],
-  ] as const) {
-    if (!resources.length) continue;
-    const section = el("section", "portal-section");
-    section.append(el("h2", "", label));
-    const groups = isDeck ? [course.decks.filter(deck => deck.scope === "course"), course.decks.filter(deck => deck.scope === "chapter")] : [resources];
-    for (const [index, group] of groups.filter(group => group.length).entries()) {
-      if (index) section.append(el("hr", "lite-deck-divider"));
-      const list = el("ul", "portal-list");
-      for (const entry of group) {
-        list.append(isDeck ? row(entry.title, href + "/paquets/" + entry.id)
-          : row(entry.title, resourceUrl(entry), entry));
-      }
-      section.append(list);
-    }
-    page.append(section);
-  }
-  if (course.corrections.length) {
-    const section = el("section", "portal-section");
-    section.append(el("h2", "", "Corrigés"));
-    const monthName = new Intl.DateTimeFormat("fr-BE", { month: "long", timeZone: "UTC" });
-    for (const [kind, label] of [["chapter", "Exercices"], ["bilan", "Bilans"], ["examen", "Examens"]] as const) {
-      const entries = course.corrections.filter(entry => entry.kind === kind);
-      if (!entries.length) continue;
-      const group = el("section", "lite-correction-group");
-      group.dataset.correctionKind = kind;
-      group.append(el("h3", "", label));
-      const months = kind === "chapter" ? [null] : [...new Set(entries.flatMap(entry => entry.kind === "chapter" ? [] : [entry.month]))].sort((a, b) => a - b);
-      for (const month of months) {
-        const subgroup = el("div", "lite-correction-month");
-        if (month !== null) {
-          subgroup.dataset.month = String(month);
-          const name = monthName.format(new Date(Date.UTC(2000, month - 1, 1)));
-          subgroup.append(el("h4", "", name.charAt(0).toUpperCase() + name.slice(1)));
-        }
-        const list = el("ul", "portal-list");
-        for (const entry of entries) {
-          if (month !== null && (entry.kind === "chapter" || entry.month !== month)) continue;
-          list.append(row(entry.title, resourceUrl(entry), entry));
-        }
-        subgroup.append(list);
-        group.append(subgroup);
-      }
-      section.append(group);
-    }
-    page.append(section);
-  }
-  show(page, focus);
-}
-
 function showDeck(focus?: string): void {
   if (!deck) return;
   show(renderReview(deck, "portal"));
@@ -332,13 +214,17 @@ async function openRoute(focus = false): Promise<void> {
     const list = el("ul", "portal-list");
     const prefix = current.href === home.href ? current.href : current.href + "/";
     for (const entry of route.entries) {
-      list.append(row(entry.title, prefix + entry.id));
+      list.append(courseRow(entry.title, prefix + entry.id));
     }
     if (list.childElementCount) page.append(list);
     else page.append(el("p", "", "Aucun cours publié."));
     show(page, focus);
   } else if (route.kind === "course") {
-    showCourse(route.course, current.href, focus);
+    show(coursePage(route.course, {
+      simulation: id => current.href + "/simulations/" + id,
+      deck: id => current.href + "/paquets/" + id,
+      document: resourceUrl,
+    }), focus);
   } else if (route.kind === "missing") {
     show(screen(current.title), focus);
   } else if (route.kind === "simulation") {

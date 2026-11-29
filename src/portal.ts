@@ -1,34 +1,49 @@
+import { coursePage, courseRow } from "./course-page.ts";
 import { icon } from "./icons.ts";
-import { validateDeck } from "./import.ts";
-import { action, el, renderReview, reviewAction } from "./review-view.ts";
-import { restart, type Session } from "./session.ts";
+import { validateDeck, type Card } from "./import.ts";
+import { action, el, renderCard, renderReview } from "./review-view.ts";
+import type { ProgressReport, ProgressSummary, ReviewAction, ReviewProgress } from "./progression.ts";
+import { contactUrl, renderAccess } from "./access.ts";
+import { catalog } from "./lite-catalog.ts";
+import { simulationViews } from "./simulation-views.ts";
 
 type Named = Readonly<{ id: string; title: string }>;
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
-type Route = { kind: "dashboard" } | { kind: "course"; courseId: string } |
-  { kind: "deck"; courseId: string; deckId: string } | { kind: "missing" };
+type Profile = { teacher: boolean; students: { id: string; name: string }[] };
+type TrackedDeck = { name: string; cards: readonly Card[]; progress: ReviewProgress; url: string };
+type Route = { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; studentId?: string; courseId?: string } | { kind: "course"; courseId: string } |
+  { kind: "deck"; courseId: string; deckId: string } |
+  { kind: "simulation"; courseId: string; simulationId: string } | { kind: "missing" };
 
 const main = document.querySelector<HTMLElement>("#portal-main")!;
 const view = document.querySelector<HTMLElement>("#portal-view")!;
 const notice = document.querySelector<HTMLElement>("#portal-notice")!;
 const back = document.querySelector<HTMLAnchorElement>("#portal-back")!;
+const brand = document.querySelector<HTMLAnchorElement>(".portal-header .brand")!;
 const logout = document.querySelector<HTMLButtonElement>("#portal-logout")!;
-const restartDialog = document.querySelector<HTMLDialogElement>("#portal-restart")!;
+const account = document.querySelector<HTMLDetailsElement>("#portal-account")!;
+const progressLinks = document.querySelector<HTMLElement>("#portal-progress-links")!;
+const catalogCourses = catalog.flatMap(institution => institution.departments.flatMap(department => department.courses));
 const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ebbinghaus-portal-auth");
 let navigation = new AbortController();
-let deck: Exclude<Session, { kind: "empty" }> | null = null;
+let deck: TrackedDeck | null = null;
+let saving = false;
 let authenticated = false;
 let signingOut = false;
 
 function currentRoute(): Route {
   const path = location.hash.slice(1);
   if (!path || path === "/") return { kind: "dashboard" };
-  const match = /^\/cours\/([A-Za-z0-9_-]+)(?:\/paquet\/([A-Za-z0-9_-]+))?$/.exec(path);
+  if (path === "/eleves") return { kind: "students" };
+  const progress = /^\/progression(?:\/([A-Za-z0-9_-]+))?(?:\/cours\/([A-Za-z0-9_-]+))?$/.exec(path);
+  if (progress) return { kind: "progress", studentId: progress[1], courseId: progress[2] };
+  const match = /^\/cours\/([A-Za-z0-9_-]+)(?:\/(paquet|simulations)\/([A-Za-z0-9_-]+))?$/.exec(path);
   if (!match?.[1]) return { kind: "missing" };
-  return match[2]
-    ? { kind: "deck", courseId: match[1], deckId: match[2] }
-    : { kind: "course", courseId: match[1] };
+  const [, courseId, collection, resourceId] = match;
+  if (collection === "paquet" && resourceId) return { kind: "deck", courseId, deckId: resourceId };
+  if (collection === "simulations" && resourceId) return { kind: "simulation", courseId, simulationId: resourceId };
+  return { kind: "course", courseId: match[1] };
 }
 
 function courseLink(id: string): string {
@@ -69,80 +84,53 @@ function replace(element: HTMLElement, focus = false): void {
 
 function setAuthenticated(value: boolean): void {
   authenticated = value;
-  logout.hidden = !value;
+  account.hidden = !value;
+  if (!value) progressLinks.replaceChildren();
+  brand.href = value ? "/portal/" : loginUrl();
+}
+
+function loginUrl(): string {
+  const english = new URLSearchParams(location.search).get("lang") === "en";
+  return "/access" + (english ? "?lang=en" : "") + "#login";
 }
 
 function clearView(): void {
   navigation.abort();
   navigation = new AbortController();
   deck = null;
+  saving = false;
+  account.open = false;
   back.hidden = true;
-  if (restartDialog.open) restartDialog.close();
+  document.title = "Ebbinghaus Lite";
+  document.documentElement.lang = "fr";
+  document.querySelector('meta[name="description"]')?.setAttribute("content",
+    "Retrouvez vos cours et votre progression sur Ebbinghaus Lite.");
   view.replaceChildren();
   message();
 }
 
-function goToLogin(): void {
+function goToLogin(returnHash = ""): void {
   clearView();
   setAuthenticated(false);
-  history.replaceState(null, "", location.pathname);
-  showLogin(true);
+  history.replaceState({ returnHash }, "", loginUrl());
+  showAccess(true);
+}
+
+function dashboardUrl(): string {
+  const returnHash: unknown = history.state?.returnHash;
+  return "/portal/" + (typeof returnHash === "string" && /^#\/(cours\/|eleves$|progression(?:\/|$))/.test(returnHash) ? returnHash : "");
+}
+
+function showAccess(focus: boolean): void {
+  setAuthenticated(false);
+  replace(renderAccess(navigation.signal, () => {
+    tabs?.postMessage("signed-in");
+    location.replace(dashboardUrl());
+  }), focus);
 }
 
 function request(url: string, init: RequestInit = {}): Promise<Response> {
   return fetch(url, { ...init, cache: "no-store", credentials: "same-origin" });
-}
-
-function showLogin(focus = false): void {
-  setAuthenticated(false);
-  const page = screen("Connexion", true);
-  const form = el("form", "panel portal-login");
-  const email = el("input");
-  email.type = "email";
-  email.name = "email";
-  email.required = true;
-  email.autocomplete = "username";
-  const password = el("input");
-  password.type = "password";
-  password.name = "password";
-  password.required = true;
-  password.autocomplete = "current-password";
-  const emailLabel = el("label", "", "Adresse e-mail");
-  const passwordLabel = el("label", "", "Mot de passe");
-  emailLabel.append(email);
-  passwordLabel.append(password);
-  const submit = el("button", "button button-primary", "Se connecter");
-  submit.type = "submit";
-  form.append(emailLabel, passwordLabel, submit);
-  form.addEventListener("submit", async (event) => {
-    event.preventDefault();
-    if (submit.disabled) return;
-    submit.disabled = true;
-    message();
-    const signal = navigation.signal;
-    const body = JSON.stringify({ email: email.value, password: password.value });
-    password.value = "";
-    try {
-      const result = await request("/api/session", {
-        method: "POST", headers: { "Content-Type": "application/json" }, body, signal,
-      });
-      if (signal.aborted) return;
-      if (result.ok) {
-        tabs?.postMessage("signed-in");
-        await openRoute(true);
-      }
-      else if (result.status === 401) {
-        message("Adresse e-mail ou mot de passe incorrect.");
-        password.focus();
-      } else message("Connexion impossible. Réessaie.");
-    } catch {
-      if (!signal.aborted) message("Connexion impossible. Réessaie.");
-    } finally {
-      submit.disabled = false;
-    }
-  });
-  page.append(form);
-  replace(page, focus);
 }
 
 function showDashboard(courses: Named[], focus: boolean): void {
@@ -151,7 +139,7 @@ function showDashboard(courses: Named[], focus: boolean): void {
   else {
     const list = el("ul", "portal-list");
     for (const course of courses) {
-      list.append(openRow(course.title, courseLink(course.id)));
+      list.append(courseRow(course.title, courseLink(course.id)));
     }
     page.append(list);
   }
@@ -165,16 +153,6 @@ function section(label: string): { block: HTMLElement; list: HTMLUListElement } 
   return { block, list };
 }
 
-function openRow(label: string, href: string): HTMLLIElement {
-  const item = el("li", "panel portal-item");
-  const row = el("div", "portal-resource-row");
-  const open = link("Ouvrir", href, "button button-small button-outline");
-  open.setAttribute("aria-label", "Ouvrir — " + label);
-  row.append(el("span", "portal-resource-name", label), open);
-  item.append(row);
-  return item;
-}
-
 function documentRow(courseId: string, id: string, label: string): HTMLElement {
   const url = courseApi(courseId) + "/documents/" + encodeURIComponent(id);
   const row = el("div", "portal-resource-row");
@@ -183,7 +161,9 @@ function documentRow(courseId: string, id: string, label: string): HTMLElement {
   open.target = "_blank";
   open.rel = "noopener noreferrer";
   open.setAttribute("aria-label", "Ouvrir — " + label);
-  const download = link("", url + "?download=1", "button button-small button-outline portal-download");
+  open.setAttribute("aria-description", "S’ouvre dans un nouvel onglet.");
+  open.append(icon("arrowUpRight"));
+  const download = link("Télécharger", url + "?download=1", "button button-small button-outline portal-download");
   download.setAttribute("aria-label", "Télécharger — " + label);
   download.title = "Télécharger";
   download.append(icon("download"));
@@ -194,26 +174,46 @@ function documentRow(courseId: string, id: string, label: string): HTMLElement {
 
 function showCourse(course: Course, focus: boolean): void {
   showBack("Mes cours", "#/");
-  const page = screen(course.title);
-  if (course.decks.length) {
+  const reference = catalogCourses.find(entry => entry.id === course.id);
+  const documentHref = (id: string) => courseApi(course.id) + "/documents/" + encodeURIComponent(id);
+  const page = reference ? coursePage({
+    ...reference,
+    decks: reference.decks.filter(entry => course.decks.some(deck => deck.id === entry.id)),
+    sheets: reference.sheets.filter(entry => course.sheets.some(sheet => sheet.id === entry.id)),
+    corrections: reference.corrections.filter(entry => course.papers.some(paper => paper.correction?.id === entry.id)),
+  }, {
+    simulation: id => courseLink(course.id) + "/simulations/" + id,
+    deck: id => courseLink(course.id) + "/paquet/" + id,
+    document: entry => documentHref(entry.id),
+    download: entry => documentHref(entry.id) + "?download=1",
+  }) : screen(course.title);
+  if (reference) document.title = reference.title + " · ebbinghaus lite";
+  // Private resources outside the Lite catalog keep their existing links.
+  const extraDecks = course.decks.filter(deck => !reference?.decks.some(entry => entry.id === deck.id));
+  const extraSheets = course.sheets.filter(sheet => !reference?.sheets.some(entry => entry.id === sheet.id));
+  const extraPapers = course.papers.map(paper => ({
+    ...paper,
+    correction: reference?.corrections.some(entry => entry.id === paper.correction?.id) ? undefined : paper.correction,
+  })).filter(paper => paper.subject || paper.correction);
+  if (extraDecks.length) {
     const { block, list } = section("Flashcards");
-    for (const entry of course.decks) {
-      list.append(openRow(entry.title, courseLink(course.id) + "/paquet/" + encodeURIComponent(entry.id)));
+    for (const entry of extraDecks) {
+      list.append(courseRow(entry.title, courseLink(course.id) + "/paquet/" + encodeURIComponent(entry.id)));
     }
     page.append(block);
   }
-  if (course.sheets.length) {
+  if (extraSheets.length) {
     const { block, list } = section("Fiches méthode");
-    for (const entry of course.sheets) {
+    for (const entry of extraSheets) {
       const item = el("li", "panel portal-item");
       item.append(documentRow(course.id, entry.id, entry.title));
       list.append(item);
     }
     page.append(block);
   }
-  if (course.papers.length) {
+  if (extraPapers.length) {
     const { block, list } = section("Sujets et corrigés");
-    for (const paper of course.papers) {
+    for (const paper of extraPapers) {
       const item = el("li", "panel portal-item");
       item.append(el("h3", "", paper.title));
       if (paper.subject) item.append(documentRow(course.id, paper.subject.id, "Sujet"));
@@ -222,17 +222,124 @@ function showCourse(course: Course, focus: boolean): void {
     }
     page.append(block);
   }
-  if (!course.decks.length && !course.sheets.length && !course.papers.length) {
+  if (!reference?.simulations?.length && !course.decks.length && !course.sheets.length && !course.papers.length) {
     page.append(el("p", "", "Aucune ressource publiée pour ce cours."));
   }
   replace(page, focus);
 }
 
+function progressLabel(summary: ProgressSummary): string {
+  const { mastered, total, sessions } = summary;
+  const percentage = Math.floor(mastered * 100 / total);
+  return `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total} · ${percentage} % · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`;
+}
+
+function updateAccount(profile: Profile): void {
+  const courses = link("Mes cours", "#/", "button button-text");
+  courses.prepend(icon("book"));
+  const teacherMenu = profile.teacher || profile.students.length > 0;
+  const progress = teacherMenu ? link("Mes élèves", "#/eleves", "button button-text")
+    : link("Ma progression", "#/progression", "button button-text");
+  progress.prepend(icon(teacherMenu ? "students" : "chart"));
+  progressLinks.replaceChildren(courses, progress);
+}
+
+function showStudents(profile: Profile, focus: boolean): void {
+  const page = screen("Mes élèves");
+  const list = el("ul", "portal-list");
+  if (!profile.students.length) page.append(el("p", "", "Aucun élève rattaché."));
+  for (const student of profile.students) {
+    list.append(courseRow(student.name, "#/progression/" + encodeURIComponent(student.id)));
+  }
+  page.append(list);
+  replace(page, focus);
+}
+
+function progressHome(studentId?: string): string {
+  return "#/progression" + (studentId ? "/" + encodeURIComponent(studentId) : "");
+}
+
+function showProgressCourses(report: { name: string; courses: Named[] }, studentId: string | undefined, focus: boolean): void {
+  if (studentId) showBack("Mes élèves", "#/eleves");
+  const page = screen(studentId ? "Progression de " + report.name : "Ma progression");
+  const list = el("ul", "portal-list");
+  for (const course of report.courses) {
+    list.append(courseRow(course.title, progressHome(studentId) + "/cours/" + encodeURIComponent(course.id)));
+  }
+  if (report.courses.length) page.append(list);
+  else page.append(el("p", "", "Aucun cours attribué."));
+  replace(page, focus);
+}
+
+function showProgress(report: ProgressReport, studentId: string | undefined, focus: boolean): void {
+  const course = report.courses[0];
+  if (!course) return showUnavailable(focus);
+  const label = studentId ? "Progression de " + report.name : "Ma progression";
+  showBack(label, progressHome(studentId));
+  const page = screen(course.title);
+  const block = el("div", "portal-section");
+  const overview = el("ul", "portal-list");
+  const chapters = el("ul", "portal-list");
+  const reference = catalogCourses.find(entry => entry.id === course.id);
+  const overviewTitles = new Set(reference?.decks.filter(entry => entry.scope === "course").map(entry => entry.title));
+  for (const deck of course.decks) {
+    const item = el("li", "panel portal-item");
+    item.append(el("h2", "", deck.title));
+    if (deck.summary) {
+      item.append(el("p", "", progressLabel(deck.summary)));
+      if (deck.summary.difficulties.length) {
+        const questions = el("ul");
+        for (const question of deck.summary.difficulties) questions.append(el("li", "", question));
+        item.append(el("p", "", "À revoir"), questions);
+      }
+    } else {
+      item.append(el("p", "", "Le contenu du paquet a changé. La progression est conservée en attente de sa restauration."));
+    }
+    const list = overviewTitles.has(deck.title) ? overview : chapters;
+    list.append(item);
+  }
+  if (overview.childElementCount) block.append(overview);
+  if (overview.childElementCount && chapters.childElementCount) block.append(el("hr", "lite-deck-divider"));
+  if (chapters.childElementCount) block.append(chapters);
+  if (!course.decks.length) block.append(el("p", "", "Aucun paquet de flashcards pour ce cours."));
+  page.append(block);
+  replace(page, focus);
+}
+
 function showDeck(focus?: string): void {
   if (!deck) return;
-  replace(renderReview(deck, "portal"));
+  const { name, cards, progress } = deck;
+  if (progress.current !== null) {
+    replace(renderCard(name, focus === "answer" ? "answer" : "question", cards[progress.current]!,
+      progress.remaining, progress.canUndo, "tracked"));
+  } else if (progress.summary.sessions === 0) {
+    replace(renderReview({ kind: "ready", name, cards }, "portal"));
+  } else {
+    const complete = progress.summary.mastered === progress.summary.total;
+    const page = el("section", "screen screen-complete");
+    page.append(el("p", "filename", name));
+    const panel = el("div", "panel complete-panel");
+    const heading = el("h1", "", complete ? "Paquet terminé" : "Séance terminée");
+    heading.tabIndex = -1;
+    const summary = el("p", "", progressLabel(progress.summary));
+    summary.setAttribute("role", "status");
+    panel.append(heading, summary);
+    if (!complete) panel.append(action("Séance suivante", "next", "button-primary"));
+    page.append(panel);
+    if (progress.canUndo) page.append(action("Annuler", "undo", "button-text", "undo"));
+    replace(page);
+    if (focus) heading.focus();
+    return;
+  }
   if (focus === "answer") view.querySelector<HTMLElement>("#revealed-answer")?.focus();
   else if (focus) view.querySelector<HTMLButtonElement>('[data-action="' + focus + '"]')?.focus();
+}
+
+function showDeckChanged(): void {
+  deck = null;
+  const page = screen("Paquet modifié");
+  page.append(el("p", "", "Ta progression est conservée. Demande au professeur de restaurer le paquet."));
+  replace(page, true);
 }
 
 function showUnavailable(focus: boolean): void {
@@ -244,37 +351,89 @@ async function openRoute(focus = false): Promise<void> {
   if (signingOut) return;
   clearView();
   const { signal } = navigation;
+  const access = location.pathname === "/access" || location.pathname === "/alpha-access";
+  if (access && ["#request-access", "#request", "#signup"].includes(location.hash)) {
+    location.replace(contactUrl());
+    return;
+  }
   const route = currentRoute();
-  const url = route.kind === "dashboard" ? "/api/courses"
-    : route.kind === "course" ? courseApi(route.courseId)
-    : route.kind === "deck" ? courseApi(route.courseId) + "/decks/" + encodeURIComponent(route.deckId)
+  const url = access ? "/api/session" : route.kind === "dashboard" ? "/api/courses"
+    : route.kind === "course" || route.kind === "simulation" ? courseApi(route.courseId)
+    : route.kind === "deck" ? courseApi(route.courseId) + "/progress/" + encodeURIComponent(route.deckId)
+    : route.kind === "progress" ? "/api/progress" + (route.studentId ? "/" + encodeURIComponent(route.studentId) : "")
+      + (route.courseId ? "?course=" + encodeURIComponent(route.courseId) : "?view=courses")
     : "/api/session";
   replace(el("p", "portal-page", "Chargement…"));
   try {
-    const response = await request(url, { signal });
+    const [response, profileResponse] = await Promise.all([
+      request(url, { signal }),
+      access ? undefined : request("/api/profile", { signal }),
+    ]);
     if (signal.aborted) return;
-    if (response.status === 401) {
-      showLogin(focus);
+    if (response.status === 401 || profileResponse?.status === 401) {
+      if (access) showAccess(focus);
+      else goToLogin(location.hash);
+      return;
+    }
+    if (access && response.ok) {
+      location.replace(dashboardUrl());
+      return;
+    }
+    if (!profileResponse?.ok) throw new Error("Profile unavailable");
+    const profile: Profile = await profileResponse.json();
+    if (signal.aborted) return;
+    setAuthenticated(true);
+    updateAccount(profile);
+    if (route.kind === "students") {
+      if (profile.teacher || profile.students.length) showStudents(profile, focus);
+      else showUnavailable(focus);
+      return;
+    }
+    if (route.kind === "deck" && response.status === 409) {
+      showBack("Retour au cours", courseLink(route.courseId));
+      showDeckChanged();
       return;
     }
     if (response.status === 404 || (route.kind === "missing" && response.ok)) {
-      setAuthenticated(true);
       showUnavailable(focus);
       return;
     }
     if (!response.ok) throw new Error("Request failed");
     const value: unknown = await response.json();
     if (signal.aborted) return;
-    setAuthenticated(true);
     if (route.kind === "dashboard") showDashboard((value as { courses: Named[] }).courses, focus);
+    else if (route.kind === "progress") {
+      if (route.courseId) showProgress(value as ProgressReport, route.studentId, focus);
+      else showProgressCourses(value as { name: string; courses: Named[] }, route.studentId, focus);
+    }
     else if (route.kind === "course") showCourse(value as Course, focus);
-    else if (route.kind === "deck") {
-      const entry = value as Named & { cards: unknown };
+    else if (route.kind === "simulation") {
+      const simulation = catalogCourses.find(entry => entry.id === route.courseId)?.simulations
+        ?.find(entry => entry.id === route.simulationId);
+      if (!simulation) {
+        showUnavailable(focus);
+        return;
+      }
+      showBack("Retour au cours", courseLink(route.courseId));
+      replace(simulationViews[simulation.id](signal, simulation.title), focus);
+    } else if (route.kind === "deck") {
+      const entry = value as { title: string; cards: unknown; progress: ReviewProgress | null };
       const valid = validateDeck(entry.cards);
       if (!valid.ok || valid.ignored) throw new Error("Invalid published deck");
-      deck = { kind: "ready", name: entry.title, cards: valid.cards };
       showBack("Retour au cours", courseLink(route.courseId));
-      showDeck(focus ? "shuffle" : undefined);
+      if (!entry.progress) {
+        const page = screen(entry.title);
+        for (const card of valid.cards) {
+          const row = el("details", "panel portal-item");
+          row.append(el("summary", "", card.question), el("p", "", card.answer));
+          page.append(row);
+        }
+        replace(page, focus);
+        return;
+      }
+      deck = { name: entry.title, cards: valid.cards, progress: entry.progress, url };
+      const control = entry.progress.current === null ? "shuffle" : "reveal";
+      showDeck(focus ? control : undefined);
     }
   } catch {
     if (signal.aborted) return;
@@ -286,26 +445,54 @@ async function openRoute(focus = false): Promise<void> {
   }
 }
 
+async function saveReview(current: TrackedDeck, name: ReviewAction): Promise<void> {
+  const { signal } = navigation;
+  const buttons = view.querySelectorAll<HTMLButtonElement>("button[data-action]");
+  saving = true;
+  message();
+  for (const button of buttons) button.disabled = true;
+  try {
+    const response = await request(current.url, {
+      signal, method: "POST", headers: { "Content-Type": "application/json" },
+      body: JSON.stringify({ action: name, revision: current.progress.revision }),
+    });
+    if (signal.aborted) return;
+    if (response.status === 401) return goToLogin(location.hash);
+    if (!response.ok && response.status !== 409) throw new Error("Review save failed");
+    const progress: ReviewProgress | { error: "deck-changed" } = await response.json();
+    if (signal.aborted) return;
+    if ("error" in progress) return showDeckChanged();
+    current.progress = progress;
+    showDeck(response.ok && name === "undo" ? "answer" : "reveal");
+    if (!response.ok) message("La progression a été actualisée. Vérifie la carte affichée.");
+  } catch {
+    if (!signal.aborted) {
+      message("Enregistrement impossible. Réessaie avec le même bouton.");
+      for (const button of buttons) button.disabled = false;
+      view.querySelector<HTMLButtonElement>('[data-action="' + name + '"]')?.focus();
+    }
+  } finally {
+    if (!signal.aborted) saving = false;
+  }
+}
+
 view.addEventListener("click", (event) => {
   const button = event.target instanceof Element ? event.target.closest<HTMLButtonElement>("button[data-action]") : null;
-  if (!deck || !button?.dataset.action) return;
-  const name = button.dataset.action;
-  if (name === "restart") restartDialog.showModal();
-  else {
-    const next = reviewAction(deck, name);
-    if (!next || next.session.kind === "empty") return;
-    deck = next.session;
-    showDeck(next.focus);
+  const name = button?.dataset.action;
+  if (!deck || saving) return;
+  if (name === "reveal") showDeck("answer");
+  else if (name === "ordered" || name === "shuffle" || name === "known" ||
+    name === "again" || name === "undo" || name === "next") {
+    void saveReview(deck, name);
   }
 });
 
-document.querySelector("#portal-restart-cancel")!.addEventListener("click", () => restartDialog.close());
-document.querySelector("#portal-restart-confirm")!.addEventListener("click", () => {
-  restartDialog.close();
-  if (!deck) return;
-  const session = restart(deck);
-  if (session.kind !== "empty") deck = session;
-  showDeck("shuffle");
+document.addEventListener("pointerdown", event => {
+  if (account.open && !event.composedPath().includes(account)) account.open = false;
+});
+
+progressLinks.addEventListener("click", event => {
+  if (event.target instanceof Element && event.target.closest("a")) account.open = false;
 });
 
 logout.addEventListener("click", async () => {
@@ -321,6 +508,7 @@ logout.addEventListener("click", async () => {
     goToLogin();
   } catch {
     replace(screen("Déconnexion impossible"), true);
+    account.open = true;
     message("Réessaie avec « Se déconnecter ».");
   } finally {
     logout.disabled = false;
@@ -330,6 +518,7 @@ logout.addEventListener("click", async () => {
 
 document.querySelector("#portal-brand-icon")!.append(icon("brain"));
 back.prepend(icon("arrowLeft"));
+account.querySelector("summary")!.append(icon("user"));
 logout.prepend(icon("logout"));
 document.querySelector("#portal-skip")!.addEventListener("click", (event) => {
   event.preventDefault();

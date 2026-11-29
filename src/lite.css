@@ -59,7 +59,12 @@
 
 .lite-correction-group + .lite-correction-group { margin-block-start: 0.75rem; }
 .lite-correction-group h3 { font-size: 1rem; font-weight: 600; }
-.lite-correction-month h4 { font-size: 0.875rem; font-weight: 500; color: var(--muted-foreground); }
+.lite-correction-month h4 {
+  margin-block: 0;
+  font-size: 0.875rem;
+  font-weight: 500;
+  color: var(--muted-foreground);
+}
 
 .lite-navigation-row {
   flex-wrap: nowrap;

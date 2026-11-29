@@ -14,7 +14,7 @@ let server: Server;
 let origin: string;
 let students: Awaited<ReturnType<typeof createDemoData>>;
 
-test.beforeAll(async () => {
+test.beforeEach(async () => {
   root = await mkdtemp(join(tmpdir(), "ebbinghaus-browser-"));
   dataDir = join(root, "private");
   students = await createDemoData(dataDir);
@@ -26,7 +26,7 @@ test.beforeAll(async () => {
   origin = "http://127.0.0.1:" + address.port;
 });
 
-test.afterAll(async () => {
+test.afterEach(async () => {
   if (server?.listening) await new Promise<void>((resolve, reject) =>
     server.close((error) => error ? reject(error) : resolve()));
   if (root) await rm(root, { recursive: true, force: true });
@@ -34,10 +34,44 @@ test.afterAll(async () => {
 
 async function signIn(page: Page, index: number): Promise<void> {
   const { email, password } = students[index]!;
-  await page.getByLabel("Adresse e-mail").fill(email);
+  await page.getByLabel("Nom d’utilisateur").fill(email);
   await page.getByLabel("Mot de passe").fill(password);
   await page.getByRole("button", { name: "Se connecter" }).click();
 }
+
+test("English sign-in opens only the assigned course", async ({ page }) => {
+  await page.goto(origin + "/access?lang=en#login");
+  await expect(page.getByRole("heading", { name: "Sign in", exact: true })).toBeVisible();
+  await expect(page.getByRole("link", { name: "Contact us" })).toHaveAttribute("href",
+    (process.env.VITE_EBBINGHAUS_SITE_ORIGIN || "https://www.ebbinghaus.be") + "/contact?lang=en");
+  await expect(page.locator('form button[type="submit"]')).toHaveCount(1);
+  const { email, password } = students[0]!;
+  await page.getByLabel("Username").fill(email);
+  await page.getByLabel("Password").fill(password);
+  await page.getByRole("button", { name: "Sign in" }).click();
+  await expect(page).toHaveURL(origin + "/portal/");
+  await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+  await expect(page.getByRole("link", { name: new RegExp(demoTitle) })).toBeVisible();
+  await expect(page.getByText(otherTitle)).toHaveCount(0);
+});
+
+test("the brand opens sign-in or the dashboard according to the current session", async ({ page }) => {
+  await page.goto(origin + "/access?lang=en");
+  await page.getByRole("link", { name: /^ebbinghaus lite/ }).click();
+  await expect(page).toHaveURL(origin + "/access?lang=en#login");
+  await expect(page.getByRole("heading", { name: "Sign in" })).toBeVisible();
+  await page.goto(origin + "/access#login");
+  await signIn(page, 0);
+  await page.goto(origin + "/access#login");
+  await expect(page).toHaveURL(origin + "/portal/");
+  await page.getByRole("link", { name: "Ouvrir — " + demoTitle }).click();
+  await page.getByRole("link", { name: /^ebbinghaus lite/ }).click();
+  await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+  await page.locator("#portal-account > summary").click();
+  await page.getByRole("button", { name: "Se déconnecter" }).click();
+  await expect(page).toHaveURL(origin + "/access#login");
+  await expect(page.getByRole("link", { name: "Nous contacter" })).toBeVisible();
+});
 
 async function position(locator: Locator): Promise<{ x: number; y: number; bottom: number }> {
   await expect(locator).toBeVisible();
@@ -72,7 +106,8 @@ test("student reviews a published deck and opens and downloads distinct multipag
   const courseLink = page.getByRole("link", { name: "Ouvrir — " + demoTitle });
   const deckLink = page.getByRole("link", { name: "Ouvrir — " + deckTitle });
   await expect(brand).toHaveText("ebbinghaus lite");
-  await expect(page.getByRole("heading", { name: "Connexion" })).toHaveCSS("text-align", "center");
+  await expect(page).toHaveURL(origin + "/access#login");
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await expect(importer).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Se déconnecter" })).toBeHidden();
   await signIn(page, 0);
@@ -82,7 +117,8 @@ test("student reviews a published deck and opens and downloads distinct multipag
   await expect(courseBack).toHaveCount(0);
   await expect(page.getByText(demoTitle, { exact: true })).toHaveCSS("text-align", /^(start|left)$/);
   await expect(page.getByText(otherTitle, { exact: true })).toHaveCount(0);
-  await expect(courseLink).toHaveText("Ouvrir");
+  await expect(courseLink).toHaveText("");
+  await expect(courseLink.locator("svg")).toBeVisible();
   await courseLink.click();
   await expect(courseHeading).toHaveCSS("text-align", /^(start|left)$/);
   await expect(importer).toHaveCount(0);
@@ -95,7 +131,8 @@ test("student reviews a published deck and opens and downloads distinct multipag
   await brand.click();
   await expect(dashboardHeading).toBeVisible();
   await courseLink.click();
-  await expect(deckLink).toHaveText("Ouvrir");
+  await expect(deckLink).toHaveText("");
+  await expect(deckLink.locator("svg")).toBeVisible();
   await deckLink.click();
 
   async function checkDeckNavigation(): Promise<void> {
@@ -134,7 +171,7 @@ test("student reviews a published deck and opens and downloads distinct multipag
   expect(inline.headers()["content-disposition"]).toMatch(/^inline;/);
   await newTab.close();
   const downloadLink = page.getByRole("link", { name: "Télécharger — " + sheetTitle });
-  await expect(downloadLink).toHaveText("");
+  await expect(downloadLink).toHaveText("Télécharger");
   await expect(downloadLink.locator("svg")).toBeVisible();
   const downloadEvent = page.waitForEvent("download");
   await downloadLink.click();
@@ -159,7 +196,7 @@ test("student reviews a published deck and opens and downloads distinct multipag
   expect(await page.evaluate(() => document.documentElement.scrollWidth)).toBeLessThanOrEqual(page.viewportSize()!.width);
 });
 
-test("standalone keeps its snapshot, while a private refresh and sign-out never restore private card text", async ({ page }) => {
+test("standalone keeps its snapshot, private refresh hides the answer, and sign-out clears private card text", async ({ page }) => {
   await page.goto(origin + "/");
   await page.locator('input[type="file"]').setInputFiles({
     name: "local.json", mimeType: "application/json",
@@ -183,37 +220,37 @@ test("standalone keeps its snapshot, while a private refresh and sign-out never 
   }));
   expect(localState).toEqual({ session: { [STORAGE_KEY]: standalone }, local: {} });
   await page.reload();
-  await expect(page.getByText("Veux-tu mélanger ton paquet ?")).toBeVisible();
+  await expect(page.getByRole("button", { name: /Révéler la réponse/ })).toBeVisible();
   await expect(page.getByText("Une aire d’amarrage libre.")).toHaveCount(0);
 
   const sibling = await page.context().newPage();
   await sibling.goto(privateUrl);
-  await sibling.getByRole("button", { name: "Non" }).click();
   await expect(sibling.getByText("Que signale la balise violette ?")).toBeVisible();
+  const menu = page.locator("#portal-account > summary");
   const logout = page.getByRole("button", { name: "Se déconnecter", exact: true });
-  await expect(logout).toHaveAttribute("title", "Se déconnecter");
-  await expect(logout).toHaveText("Se déconnecter");
-  await expect(logout.locator("svg:first-child")).toBeVisible();
-  await expect(logout.locator("svg")).toHaveCSS("stroke", "oklch(0.58 0.2 25)");
-  const header = await page.getByRole("banner").boundingBox();
-  const button = await logout.boundingBox();
-  expect(header).not.toBeNull();
-  expect(button).not.toBeNull();
-  expect(button!.x + button!.width).toBeCloseTo(header!.x + header!.width);
-  expect(button!.y + button!.height).toBeLessThan(header!.y + header!.height);
+  await expect(logout).toBeHidden();
   await page.getByRole("link", { name: /^ebbinghaus lite/ }).focus();
+  await page.keyboard.press("Tab");
+  await expect(menu).toBeFocused();
+  await page.keyboard.press("Enter");
+  await expect(logout).toHaveAttribute("title", "Se déconnecter");
+  await expect(logout.locator("svg")).toHaveCSS("stroke", "oklch(0.58 0.2 25)");
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Mes cours", exact: true })).toBeFocused();
+  await page.keyboard.press("Tab");
+  await expect(page.getByRole("link", { name: "Ma progression" })).toBeFocused();
   await page.keyboard.press("Tab");
   await expect(logout).toBeFocused();
   await expect(logout).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
-  await expect(sibling.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await expect(sibling.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await expect(sibling.getByText("Que signale la balise violette ?")).toHaveCount(0);
   await sibling.close();
-  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await page.goBack();
-  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await page.goto(privateUrl);
-  await expect(page.getByRole("heading", { name: "Connexion" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await signIn(page, 1);
   await expect(page.getByRole("heading", { name: "Ressource indisponible" })).toBeVisible();
   await page.getByRole("link", { name: "Mes cours", exact: true }).click();
@@ -222,4 +259,26 @@ test("standalone keeps its snapshot, while a private refresh and sign-out never 
   await expect(page.getByRole("heading", { name: "Flashcards" })).toHaveCount(0);
   await page.goto(origin + "/");
   await expect(page.getByRole("heading", { name: "local.json" })).toBeVisible();
+});
+
+test("le bouton Compte est circulaire et un clic à côté ferme le menu", async ({ page, isMobile }) => {
+  await page.goto(origin + "/portal/");
+  await signIn(page, 0);
+  const button = page.locator("#portal-account > summary");
+  const menu = page.getByRole("navigation", { name: "Compte" });
+  await expect(button).toBeVisible();
+  const bounds = await button.boundingBox();
+  expect(bounds?.width).toBe(44);
+  expect(bounds?.height).toBe(44);
+  await expect(button).toHaveCSS("border-radius", "50%");
+  await button.click();
+  await expect(menu).toBeVisible();
+  const title = page.getByRole("heading", { name: "Mes cours" });
+  const outside = { position: { x: 4, y: 4 } };
+  if (isMobile) await title.tap(outside);
+  else await title.click(outside);
+  await expect(menu).toBeHidden();
+  await button.click();
+  await menu.getByRole("link", { name: "Ma progression" }).click();
+  await expect(page.getByRole("heading", { name: "Ma progression" })).toBeVisible();
 });

@@ -6,8 +6,9 @@ const port = 4176;
 
 try {
   const server = await createPortalServer({
-    dataDir: fileURLToPath(new URL("../.portal-data.local/", import.meta.url)),
+    dataDir: process.env.EBBINGHAUS_PORTAL_DATA_DIR ?? fileURLToPath(new URL("../.portal-data.local/", import.meta.url)),
     distDir: fileURLToPath(new URL("../dist-portal/", import.meta.url)),
+    publicOrigin: process.env.EBBINGHAUS_PORTAL_ORIGIN,
   });
   server.once("error", (error) => {
     console.error("Le portail n’a pas démarré :", error.message);

@@ -57,6 +57,39 @@ async function login(index: number): Promise<string> {
   return value.split(";")[0]!;
 }
 
+test("the invitation code opens only the course assigned to its account", async () => {
+  const { id, password } = students[0]!;
+  const response = await fetch(origin + "/api/session", {
+    method: "POST", headers: { Origin: origin, "Content-Type": "application/json" },
+    body: JSON.stringify({ code: id + "." + password }),
+  });
+  assert.equal(response.status, 204);
+  const cookie = response.headers.get("set-cookie")!.split(";")[0]!;
+  assert.equal((await fetch(origin + course, { headers: { Cookie: cookie } })).status, 200);
+  assert.equal((await fetch(origin + "/api/courses/phares", { headers: { Cookie: cookie } })).status, 404);
+});
+
+test("access requests are queued once and never grant a session", async () => {
+  assert.equal((await fetch(origin + "/access")).status, 200);
+  const url = origin + "/api/public/request-access";
+  const body = JSON.stringify({
+    firstName: "Étudiant", lastName: "Fictif", email: "test@example.test",
+    locale: "fr", studentLevel: "university",
+  });
+  const headers = { Origin: origin, "Content-Type": "application/json" };
+  const responses = await Promise.all([1, 2].map(() => fetch(url, { method: "POST", headers, body })));
+  for (const response of responses) {
+    assert.equal(response.status, 202);
+    assert.equal(response.headers.get("set-cookie"), null);
+    assert.deepEqual(await response.json(), { status: "pending" });
+  }
+  assert.equal((await fetch(url, { method: "POST", headers: { ...headers, Origin: "https://elsewhere.test" }, body })).status, 403);
+  const rows = (await readFile(join(dataDir, "access-requests.jsonl"), "utf8")).trim().split("\n");
+  assert.equal(rows.length, 1);
+  assert.equal(JSON.parse(rows[0]!).email, "test@example.test");
+  assert.equal((await fetch(origin + "/api/courses")).status, 401);
+});
+
 test("authorization on the catalogue and actual file URLs with two accounts", async () => {
   const alice = await login(0);
   const sam = await login(1);

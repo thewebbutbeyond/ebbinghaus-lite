@@ -1,4 +1,4 @@
-import { randomBytes, scrypt, timingSafeEqual } from "node:crypto";
+import { createHash, randomBytes, scrypt, timingSafeEqual } from "node:crypto";
 import { readFile, realpath, stat } from "node:fs/promises";
 import { basename, isAbsolute, relative, resolve, sep } from "node:path";
 import { promisify } from "node:util";
@@ -6,18 +6,19 @@ import { isRecord, MAX_FILE_BYTES, parseDeck, type Card } from "../src/import.ts
 
 type Named = Readonly<{ id: string; title: string }>;
 type Document = Readonly<{ id: string; filename: string; bytes: Buffer }>;
-type Deck = Named & { cards: readonly Card[] };
+export type Deck = Named & { cards: readonly Card[]; fingerprint: string };
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = {
   summary: Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
   decks: ReadonlyMap<string, Deck>;
   documents: ReadonlyMap<string, Document>;
 };
-type Account = Readonly<{ id: string; passwordHash: string }>;
+type Account = Readonly<{ id: string; displayName: string; role: "teacher" | "student"; passwordHash: string }>;
 type Library = {
   accounts: ReadonlyMap<string, Account>;
   courses: ReadonlyMap<string, Course>;
   assignments: ReadonlyMap<string, ReadonlySet<string>>;
+  progressStudents: ReadonlyMap<string, ReadonlySet<string>>;
 };
 
 export const idPattern = /^[A-Za-z0-9_-]+$/;
@@ -97,7 +98,8 @@ async function loadCourse(root: string, entry: unknown): Promise<Course> {
     if ((await stat(path)).size > MAX_FILE_BYTES) invalid(field + " : fichier trop volumineux.");
     const parsed = parseDeck(await readFile(path, "utf8"));
     if (!parsed.ok || parsed.ignored !== 0) invalid(field + " : chaque carte doit être valide.");
-    decks.set(name.id, { ...name, cards: parsed.cards });
+    const fingerprint = createHash("sha256").update(JSON.stringify(parsed.cards)).digest("hex");
+    decks.set(name.id, { ...name, cards: parsed.cards, fingerprint });
     summary.decks.push(name);
   }
 
@@ -146,16 +148,33 @@ export async function loadLibrary(dataDir: string): Promise<Library> {
   const manifest = record(input, "manifest.json");
   const accounts = new Map<string, Account>();
   const assignments = new Map<string, Set<string>>();
+  const progressStudents = new Map<string, Set<string>>();
   for (const entry of array(manifest.accounts, "accounts")) {
     const value = record(entry, "accounts");
     const accountId = id(value.id, "accounts.id");
-    const email = text(value.email, "accounts.email").trim().toLowerCase();
-    if (!/^[^\s@]+@[^\s@]+$/.test(email)) invalid("accounts.email");
+    const legacy = value.username === undefined;
+    const field = legacy ? "email" : "username";
+    const login = text(value[field], "accounts." + field).trim().toLowerCase();
+    const pattern = legacy ? /^[^\s@]+@[^\s@]+$/ : /^[a-z0-9][a-z0-9._-]{0,79}$/;
+    if (!pattern.test(login)) invalid("accounts." + field);
     const passwordHash = text(value.passwordHash, "accounts.passwordHash");
     if (!passwordPattern.test(passwordHash)) invalid("accounts.passwordHash");
-    if (accounts.has(email) || assignments.has(accountId)) invalid("compte en double.");
-    accounts.set(email, { id: accountId, passwordHash });
+    if (accounts.has(login) || assignments.has(accountId)) invalid("compte en double.");
+    const displayName = value.displayName === undefined ? accountId : text(value.displayName, "accounts.displayName").trim();
+    const students = array(value.progressStudents, "accounts.progressStudents", true)
+      .map(student => id(student, "accounts.progressStudents"));
+    if (students.includes(accountId) || new Set(students).size !== students.length) invalid("accounts.progressStudents");
+    const role = value.role === undefined ? "student" : value.role;
+    if (role !== "teacher" && role !== "student") invalid("accounts.role");
+    accounts.set(login, { id: accountId, displayName, role, passwordHash });
+    if (students.length) progressStudents.set(accountId, new Set(students));
     assignments.set(accountId, new Set());
+  }
+
+  for (const students of progressStudents.values()) {
+    for (const student of students) {
+      if (!assignments.has(student)) invalid("accounts.progressStudents : compte inconnu.");
+    }
   }
 
   const courses = new Map<string, Course>();
@@ -172,5 +191,5 @@ export async function loadLibrary(dataDir: string): Promise<Library> {
     if (!account || !courses.has(courseId) || account.has(courseId)) invalid("attribution invalide ou en double.");
     account.add(courseId);
   }
-  return { accounts, courses, assignments };
+  return { accounts, courses, assignments, progressStudents };
 }

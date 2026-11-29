@@ -1,13 +1,16 @@
 import { randomBytes } from "node:crypto";
-import { readFile, readdir, realpath } from "node:fs/promises";
+import { appendFile, readFile, readdir, realpath } from "node:fs/promises";
 import { createServer, type IncomingMessage, type Server, type ServerResponse } from "node:http";
 import { join } from "node:path";
 import { idPattern, inside, loadLibrary, verifyPassword } from "./library.ts";
 import { isRecord } from "../src/import.ts";
+import type { ProgressReport, ReviewAction } from "../src/progression.ts";
+import { openProgress } from "./progression.ts";
 
 const cookieName = "ebbinghaus_portal";
 const sessionSeconds = 8 * 60 * 60;
-const loginBodyLimit = 4096;
+const jsonBodyLimit = 4096;
+const reviewActions = new Set<unknown>(["ordered", "shuffle", "known", "again", "undo", "next"]);
 const types = {
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",
@@ -54,19 +57,20 @@ function sessionToken(request: IncomingMessage): string | undefined {
   return request.headers.cookie?.match(/(?:^|;\s*)ebbinghaus_portal=([A-Za-z0-9_-]{43})(?:;|$)/)?.[1];
 }
 
-function setCookie(response: ServerResponse, token: string, seconds: number): void {
+function setCookie(response: ServerResponse, token: string, seconds: number, secure: boolean): void {
   response.setHeader("Set-Cookie",
-    cookieName + "=" + token + "; Path=/api; HttpOnly; SameSite=Strict; Max-Age=" + seconds);
+    cookieName + "=" + token + "; Path=/api; HttpOnly; SameSite=Strict; Max-Age=" + seconds +
+    (secure ? "; Secure" : ""));
 }
 
-async function credentials(request: IncomingMessage): Promise<{ email: string; password: string } | null> {
+async function readJson(request: IncomingMessage): Promise<Record<string, unknown> | null> {
   if (!/^application\/json(?:\s*;|$)/i.test(request.headers["content-type"] ?? "")) return null;
   const parts: Buffer[] = [];
   let bytes = 0;
   for await (const chunk of request.iterator({ destroyOnReturn: false })) {
     const part: Buffer = chunk;
     bytes += part.length;
-    if (bytes > loginBodyLimit) {
+    if (bytes > jsonBodyLimit) {
       request.resume();
       return null;
     }
@@ -74,10 +78,7 @@ async function credentials(request: IncomingMessage): Promise<{ email: string; p
   }
   try {
     const body: unknown = JSON.parse(Buffer.concat(parts).toString("utf8"));
-    if (isRecord(body) && typeof body.email === "string" && body.email.length <= 254 &&
-        typeof body.password === "string" && body.password.length <= 1024) {
-      return { email: body.email.trim().toLowerCase(), password: body.password };
-    }
+    return isRecord(body) ? body : null;
   } catch {
     return null;
   }
@@ -113,19 +114,42 @@ function documentResponse(request: IncomingMessage, response: ServerResponse, by
   response.end(request.method === "HEAD" ? undefined : bytes);
 }
 
-export async function createPortalServer({ dataDir, distDir }: { dataDir: string; distDir: string }): Promise<Server> {
+export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
+  dataDir: string;
+  distDir: string;
+  publicOrigin?: string;
+}): Promise<Server> {
+  const publicUrl = publicOrigin ? new URL(publicOrigin) : undefined;
+  if (publicUrl && (publicUrl.protocol !== "https:" || publicUrl.origin !== publicOrigin)) {
+    throw new Error("L’adresse publique doit être une origine HTTPS.");
+  }
   const [dataRoot, buildRoot] = await Promise.all([realpath(dataDir), realpath(distDir)]);
   if (inside(buildRoot, dataRoot) || inside(dataRoot, buildRoot)) {
     throw new Error("Le dossier des supports doit être distinct du build.");
   }
   const [library, assets] = await Promise.all([loadLibrary(dataRoot), readAssets(buildRoot)]);
+  const accountsById = new Map([...library.accounts.values()].map((account) => [account.id, account]));
   const sessions = new Map<string, { accountId: string; expires: number }>();
+  const requestLog = join(dataRoot, "access-requests.jsonl");
+  const existingRequests = await readFile(requestLog, "utf8").catch((error: NodeJS.ErrnoException) => {
+    if (error.code !== "ENOENT") throw error;
+    return "";
+  });
+  const submitted = new Set(existingRequests.split("\n").filter(Boolean).map((line) => {
+    const record = JSON.parse(line) as { email: string };
+    return record.email;
+  }));
+  const progress = openProgress(dataRoot);
+  let requestWrites = Promise.resolve();
+  let periodStart = 0;
+  let logins = 0;
+  let accessRequests = 0;
 
   async function handle(request: IncomingMessage, response: ServerResponse): Promise<void> {
     response.setHeader("X-Content-Type-Options", "nosniff");
     response.setHeader("Cache-Control", "no-store");
-    const host = "127.0.0.1:" + request.socket.localPort;
-    const origin = "http://" + host;
+    const host = publicUrl?.host ?? "127.0.0.1:" + request.socket.localPort;
+    const origin = publicUrl?.origin ?? "http://" + host;
     if (request.headers.host !== host || !request.url?.startsWith("/") || request.url.startsWith("//")) {
       status(response, 400);
       return;
@@ -147,12 +171,13 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
         status(response, 308);
         return;
       }
-      const asset = assets.get(path);
+      const access = path === "/access" || path === "/alpha-access";
+      const asset = assets.get(access ? "/portal/" : path);
       if (!asset) {
         status(response, 404);
         return;
       }
-      if (path === "/portal/") {
+      if (path === "/portal/" || access) {
         response.setHeader("Content-Security-Policy", "default-src 'self'; script-src 'self'; style-src 'self'; connect-src 'self'; img-src data:; object-src 'none'; base-uri 'none'; form-action 'none'; frame-ancestors 'none'");
       }
       response.writeHead(200, { "Content-Type": asset.type, "Content-Length": asset.bytes.length });
@@ -166,6 +191,40 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
     const session = stored && stored.expires > Date.now() ? stored : undefined;
     if (stored && !session && token) sessions.delete(token);
 
+    if (Date.now() - periodStart >= 60_000) {
+      periodStart = Date.now();
+      logins = 0;
+      accessRequests = 0;
+    }
+
+    if (path === "/api/public/request-access" && method === "POST") {
+      if (request.headers.origin !== origin) return status(response, 403);
+      if (++accessRequests > 60) return status(response, 429);
+      const body = await readJson(request);
+      const email = typeof body?.email === "string" ? body.email.trim().toLowerCase() : "";
+      const firstName = typeof body?.firstName === "string" ? body.firstName.trim() : "";
+      const lastName = typeof body?.lastName === "string" ? body.lastName.trim() : "";
+      if (email.length > 254 || !/^[^\s@]+@[^\s@]+\.[^\s@]+$/.test(email) ||
+          !firstName || firstName.length > 80 || !lastName || lastName.length > 80) {
+        return status(response, 400);
+      }
+      const record = {
+        createdAt: new Date().toISOString(), status: "pending", email, firstName, lastName,
+        locale: body?.locale === "en" ? "en" : "fr",
+        studentLevel: ["secondary", "university", "other"].includes(String(body?.studentLevel))
+          ? body?.studentLevel : undefined,
+        subscribeToNewsletter: body?.subscribeToNewsletter === true,
+      };
+      const write = requestWrites.then(async () => {
+        if (submitted.has(email)) return;
+        await appendFile(requestLog, JSON.stringify(record) + "\n", { mode: 0o600 });
+        submitted.add(email);
+      });
+      requestWrites = write.catch(() => {});
+      await write;
+      return json(response, 202, { status: "pending" });
+    }
+
     if (path === "/api/session" && (method === "POST" || method === "DELETE")) {
       if (request.headers.origin !== origin) {
         status(response, 403);
@@ -173,17 +232,26 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
       }
       if (method === "DELETE") {
         if (token) sessions.delete(token);
-        setCookie(response, "", 0);
+        setCookie(response, "", 0, !!publicUrl);
         status(response, 204);
         return;
       }
-      const login = await credentials(request);
-      if (!login) {
+      if (++logins > 60) return status(response, 429);
+      const login = await readJson(request);
+      const invitation = typeof login?.code === "string"
+        ? /^([A-Za-z0-9_-]{1,80})\.([A-Za-z0-9_-]{24})$/.exec(login.code.trim())
+        : null;
+      const suppliedLogin = login?.username ?? login?.email;
+      const identifier = typeof suppliedLogin === "string" && suppliedLogin.length <= 254
+        ? suppliedLogin.trim().toLowerCase() : null;
+      const password = invitation?.[2] ?? (identifier && typeof login?.password === "string" &&
+        login.password.length <= 1024 ? login.password : null);
+      if (password === null) {
         status(response, 400);
         return;
       }
-      const account = library.accounts.get(login.email);
-      if (!await verifyPassword(login.password, account?.passwordHash) || !account) {
+      const account = invitation ? accountsById.get(invitation[1]!) : library.accounts.get(identifier!);
+      if (!await verifyPassword(password, account?.passwordHash) || !account) {
         status(response, 401);
         return;
       }
@@ -191,7 +259,7 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
       if (token) sessions.delete(token);
       const newToken = randomBytes(32).toString("base64url");
       sessions.set(newToken, { accountId: account.id, expires: Date.now() + sessionSeconds * 1000 });
-      setCookie(response, newToken, sessionSeconds);
+      setCookie(response, newToken, sessionSeconds, !!publicUrl);
       status(response, 204);
       return;
     }
@@ -204,14 +272,46 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
       status(response, 204);
       return;
     }
+    const teacher = accountsById.get(session.accountId)!.role === "teacher";
+    const students = library.progressStudents.get(session.accountId);
+    if (path === "/api/profile" && method === "GET") {
+      return json(response, 200, {
+        teacher,
+        students: [...(students ?? [])].map(id => ({ id, name: accountsById.get(id)!.displayName })),
+      });
+    }
+    if (method === "GET" && (path === "/api/progress" || path.startsWith("/api/progress/"))) {
+      const target = path === "/api/progress" ? session.accountId : path.slice("/api/progress/".length);
+      if (path !== "/api/progress" && !students?.has(target)) return status(response, 404);
+      const name = accountsById.get(target)!.displayName;
+      const assigned = library.assignments.get(target)!;
+      if (url.searchParams.get("view") === "courses") {
+        const courses = [...assigned].map(id => ({ id, title: library.courses.get(id)!.summary.title }));
+        return json(response, 200, { name, courses });
+      }
+      const selected = url.searchParams.get("course");
+      if (selected !== null && !assigned.has(selected)) return status(response, 404);
+      const report: ProgressReport = { name, courses: [] };
+      for (const courseId of selected === null ? assigned : [selected]) {
+        const course = library.courses.get(courseId)!;
+        if (selected === null && !course.decks.size) continue;
+        report.courses.push({
+          id: courseId, title: course.summary.title,
+          decks: [...course.decks.values()].map(deck => ({
+            title: deck.title, summary: progress.summary(target, courseId, deck),
+          })),
+        });
+      }
+      return json(response, 200, report);
+    }
     const assigned = library.assignments.get(session.accountId);
     if (path === "/api/courses" && method === "GET") {
-      const courses = [...library.courses.values()].filter((course) => assigned?.has(course.summary.id));
+      const courses = [...library.courses.values()].filter((course) => teacher || assigned?.has(course.summary.id));
       json(response, 200, { courses: courses.map(({ summary: { id, title } }) => ({ id, title })) });
       return;
     }
     const [, , collection, courseId, resource, resourceId, ...extra] = path.split("/");
-    const course = courseId && idPattern.test(courseId) && assigned?.has(courseId) && library.courses.get(courseId);
+    const course = courseId && idPattern.test(courseId) && (teacher || assigned?.has(courseId)) && library.courses.get(courseId);
     if (collection !== "courses" || !course || extra.length) {
       status(response, 404);
       return;
@@ -223,9 +323,34 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
     if (resource === "decks" && resourceId && method === "GET") {
       const deck = course.decks.get(resourceId);
       if (deck) {
-        json(response, 200, deck);
+        json(response, 200, { id: deck.id, title: deck.title, cards: deck.cards });
         return;
       }
+    }
+    if (resource === "progress" && resourceId && (method === "GET" || method === "POST")) {
+      const deck = course.decks.get(resourceId);
+      if (!deck) return status(response, 404);
+      if (!assigned?.has(courseId)) {
+        if (method === "POST") return status(response, 404);
+        return json(response, 200, { title: deck.title, cards: deck.cards, progress: null });
+      }
+      if (method === "GET") {
+        const review = progress.review(session.accountId, courseId, deck);
+        if (!review.progress) return json(response, 409, { error: "deck-changed" });
+        return json(response, 200, { title: deck.title, cards: deck.cards, progress: review.progress });
+      }
+      if (request.headers.origin !== origin) return status(response, 403);
+      const body = await readJson(request);
+      if (!body || typeof body.revision !== "number" || !Number.isSafeInteger(body.revision) ||
+          body.revision < 0 || !reviewActions.has(body.action) || Object.keys(body).length !== 2) {
+        return status(response, 400);
+      }
+      if (!token || sessions.get(token) !== session || session.expires <= Date.now()) return status(response, 401);
+      const review = progress.review(session.accountId, courseId, deck, {
+        action: body.action as ReviewAction, revision: body.revision,
+      });
+      if (!review.progress) return json(response, 409, { error: "deck-changed" });
+      return json(response, review.conflict ? 409 : 200, review.progress);
     }
     if (resource === "documents" && resourceId && (method === "GET" || method === "HEAD")) {
       const document = course.documents.get(resourceId);
@@ -237,7 +362,7 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
     status(response, 404);
   }
 
-  return createServer({ requestTimeout: 15_000 }, (request, response) => {
+  const server = createServer({ requestTimeout: 15_000 }, (request, response) => {
     void handle(request, response).catch(() => {
       if (!response.headersSent) {
         response.removeHeader("Content-Type");
@@ -247,4 +372,6 @@ export async function createPortalServer({ dataDir, distDir }: { dataDir: string
       } else response.destroy();
     });
   });
+  server.once("close", progress.close);
+  return server;
 }
