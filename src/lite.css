@@ -66,6 +66,11 @@
   color: var(--muted-foreground);
 }
 
+.lite-correction-month > .lite-subheading {
+  border-block-start: 1px solid var(--border);
+  padding-block-start: 1.125rem;
+}
+
 .lite-navigation-row {
   flex-wrap: nowrap;
 }

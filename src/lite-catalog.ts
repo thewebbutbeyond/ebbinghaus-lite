@@ -2,7 +2,7 @@ type Named = Readonly<{ id: string; title: string }>;
 export type Resource = Named & Readonly<{ path: string }>;
 export type Deck = Resource & Readonly<{ scope: "course" | "chapter" }>;
 export type Correction = Resource & (Readonly<{ kind: "chapter" }> | Readonly<{ kind: "bilan" | "examen"; month: 1 | 2 | 3 | 4 | 5 | 6 | 7 | 8 | 9 | 10 | 11 | 12 }>);
-export type Simulation = Readonly<{ id: "ddos" | "session-volee" | "scytale" | "phishing" | "testament" | "blocs-bourrage" | "cle-partagee" | "signature"; title: string }>;
+export type Simulation = Readonly<{ id: "ddos" | "session-volee" | "scytale" | "phishing" | "testament" | "blocs-bourrage" | "cle-partagee" | "signature"; title: string; chapterTitle: string }>;
 export type Course = Named & Readonly<{
   updatedOn: string;
   decks: readonly Deck[];
@@ -19,6 +19,8 @@ function resource(folder: "algo" | "secu", id: string, title: string, filename: 
 
 const algorithmiqueTitle = "Algorithmique I";
 const cybersecurityTitle = "Introduction à la cybersécurité";
+const objectivesTitle = "Chapitre 1 · Objectifs et principes";
+const cryptographyTitle = "Chapitre 2 · Outils cryptographiques";
 export const methodSheetTitle = "Formulaire et méthodes";
 
 const algorithmique: Course = {
@@ -46,20 +48,20 @@ const cybersecurite: Course = {
   title: cybersecurityTitle,
   updatedOn: "2026-11-23",
   simulations: [
-    { id: "phishing", title: "Chapitre 1 • Phishing" },
-    { id: "ddos", title: "Chapitre 1 • DDoS" },
-    { id: "session-volee", title: "Chapitre 1 • Cookie de session volé" },
-    { id: "scytale", title: "Chapitre 1 • Scytale" },
-    { id: "testament", title: "Chapitre 2 • Testament du milliardaire" },
-    { id: "blocs-bourrage", title: "Chapitre 2 • Blocs et bourrage" },
-    { id: "cle-partagee", title: "Chapitre 2 • Clé symétrique partagée" },
-    { id: "signature", title: "Chapitre 2 • Signature numérique" },
+    { id: "phishing", title: "Chapitre 1 • Phishing", chapterTitle: objectivesTitle },
+    { id: "ddos", title: "Chapitre 1 • DDoS", chapterTitle: objectivesTitle },
+    { id: "session-volee", title: "Chapitre 1 • Cookie de session volé", chapterTitle: objectivesTitle },
+    { id: "scytale", title: "Chapitre 1 • Scytale", chapterTitle: objectivesTitle },
+    { id: "testament", title: "Chapitre 2 • Testament du milliardaire", chapterTitle: cryptographyTitle },
+    { id: "blocs-bourrage", title: "Chapitre 2 • Blocs et bourrage", chapterTitle: cryptographyTitle },
+    { id: "cle-partagee", title: "Chapitre 2 • Clé symétrique partagée", chapterTitle: cryptographyTitle },
+    { id: "signature", title: "Chapitre 2 • Signature numérique", chapterTitle: cryptographyTitle },
   ],
   decks: [
     { ...resource("secu", "revision-complete", cybersecurityTitle + " · Flashcards", "05-revision-complete.json"), scope: "course" },
     { ...resource("secu", "introduction", "Chapitre 0 · Introduction", "00-introduction.json"), scope: "chapter" },
-    { ...resource("secu", "objectifs-et-principes", "Chapitre 1 · Objectifs et principes", "01-objectifs-et-principes.json"), scope: "chapter" },
-    { ...resource("secu", "outils-cryptographiques", "Chapitre 2 · Outils cryptographiques", "02-outils-cryptographiques.json"), scope: "chapter" },
+    { ...resource("secu", "objectifs-et-principes", objectivesTitle, "01-objectifs-et-principes.json"), scope: "chapter" },
+    { ...resource("secu", "outils-cryptographiques", cryptographyTitle, "02-outils-cryptographiques.json"), scope: "chapter" },
     { ...resource("secu", "echange-de-cles", "Chapitre 3 · Échange de clés", "03-echange-de-cles.json"), scope: "chapter" },
     { ...resource("secu", "authentification", "Chapitre 4 · Authentification", "04-authentification.json"), scope: "chapter" },
     { ...resource("secu", "securite-reseau", "Chapitre 5 · Sécurité réseau", "05-securite-reseau.json"), scope: "chapter" },

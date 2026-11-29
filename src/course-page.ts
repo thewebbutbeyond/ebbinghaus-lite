@@ -58,13 +58,13 @@ export function coursePage(course: Course, links: {
   if (course.simulations?.length) {
     const section = el("section", "portal-section");
     section.append(el("h2", "", "Exemples interactifs"));
-    for (const chapter of new Set(course.simulations.map(({ title }) => title.split(" • ")[0]))) {
+    for (const chapter of new Set(course.simulations.map(({ chapterTitle }) => chapterTitle))) {
       const group = el("div", "lite-correction-month");
       const list = el("ul", "portal-list");
       for (const simulation of course.simulations) {
-        if (simulation.title.split(" • ")[0] === chapter) list.append(courseRow(simulation.title, links.simulation(simulation.id)));
+        if (simulation.chapterTitle === chapter) list.append(courseRow(simulation.title, links.simulation(simulation.id)));
       }
-      group.append(el("h4", "lite-subheading", chapter), list);
+      group.append(el("h3", "lite-subheading", chapter), list);
       section.append(group);
     }
     page.append(section);
