@@ -1,6 +1,6 @@
 export type ReviewAction = "ordered" | "shuffle" | "known" | "again" | "undo" | "next" | "restart";
 
-export type SessionResult = { known: number; total: number };
+export type SessionResult = { known: number; total: number; completedAt?: number };
 
 export type ProgressSummary = {
   mastered: number;

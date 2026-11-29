@@ -167,7 +167,7 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       for (const reportPage of [resumed, teacherPage]) {
         await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
         await expect(reportPage.getByText("Aucune séance de révision terminée", { exact: true })).toBeVisible();
-        await expect(reportPage.getByText("Dernière séance : 1 sur 1", { exact: true })).toBeVisible();
+        await expect(reportPage.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
       }
     });
 
@@ -201,12 +201,12 @@ test("all cards can wait for the next session; concurrent replay cannot count a 
   const current = await (await page.request.get(origin + reviewPath)).json();
   const results = await Promise.all([command(page, "again", current.progress.revision), command(page, "again", current.progress.revision)]);
   expect(results.map(result => result.status()).sort()).toEqual([200, 409]);
-  for (const result of results) {
-    expect((await result.json()).summary).toEqual({
-      mastered: 0, total: 2, sessions: 1, difficulties: [firstQuestion, secondQuestion],
-      firstMastery: null, revisions: 0, lastSession: { known: 0, total: 2 },
-    });
-  }
+  const summaries = await Promise.all(results.map(async result => (await result.json()).summary));
+  expect(summaries[0]).toEqual({
+    mastered: 0, total: 2, sessions: 1, difficulties: [firstQuestion, secondQuestion],
+    firstMastery: null, revisions: 0, lastSession: { known: 0, total: 2, completedAt: expect.any(Number) },
+  });
+  expect(summaries[1]).toEqual(summaries[0]);
   await page.reload();
   await expect(page.getByText("0 carte maîtrisée sur 2 · 0 % · 1 séance terminée")).toBeVisible();
   await page.getByRole("button", { name: "Séance suivante" }).click();
@@ -349,7 +349,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     for (const reportPage of [page, teacherPage]) {
       await expect(reportPage.getByText("Paquet maîtrisé en 2 séances", { exact: true })).toBeVisible();
       await expect(reportPage.getByText("1 séance de révision terminée", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText("Dernière séance : 1 sur 2", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText(/^Dernière séance : 1 sur 2 · /)).toBeVisible();
       await checkProgress(reportPage, "1 carte maîtrisée sur 2 · 50 %", [firstQuestion]);
     }
     const other = await otherContext.newPage();
@@ -372,7 +372,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     await teacherPage.reload();
     for (const reportPage of [page, teacherPage]) {
       await expect(reportPage.getByText("2 séances de révision terminées", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText("Dernière séance : 1 sur 1", { exact: true })).toBeVisible();
+      await expect(reportPage.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
     }
     await page.goto(origin + deckPath);
     await page.getByRole("button", { name: "Réviser à nouveau" }).click();
@@ -382,42 +382,79 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   }
 });
 
-test("la dernière séance sur une carte a le même résultat exact côté élève et professeur", async ({ page, browser }, info) => {
+test("la dernière séance conserve son score et sa date lors d’une reprise ou d’une annulation", async ({ page, browser }, info) => {
   await stopServer();
   const cards = Array.from({ length: 10 }, (_, index) => ({ question: "Carte " + (index + 1), answer: "Réponse" }));
   await writeFile(join(dataDir, "supports", "balises.json"), JSON.stringify(cards));
   await startServer();
 
-  await signIn(page, student, deckPath);
-  await page.getByRole("button", { name: "Non", exact: true }).click();
-  for (const [index] of cards.entries()) await rate(page, index === 9 ? "À revoir" : "J’ai trouvé");
-  const teacherContext = await browser.newContext(info.project.use);
+  const reportPath = "/portal/#/progression/cours/dirigeables";
+  const teacherPath = "/portal/#/progression/alice/cours/dirigeables";
+  const teacherContext = await browser.newContext({ ...info.project.use, timezoneId: "Europe/Brussels" });
+  const learnerContext = await browser.newContext({ ...info.project.use, timezoneId: "UTC" });
   try {
-    const teacherPage = await teacherContext.newPage();
-    await signIn(teacherPage, teacher, "/portal/#/progression/alice/cours/dirigeables");
-    const teacherDeck = teacherPage.locator(".portal-item").filter({ has: teacherPage.getByRole("heading", { name: deckTitle, exact: true }) });
-    async function checkBoth(session: string, deckScore: string) {
-      await expect(page.getByText(session, { exact: true })).toBeVisible();
-      await expect(page.getByText(deckScore, { exact: false })).toBeVisible();
-      await teacherPage.reload();
-      await expect(teacherDeck.getByText(session, { exact: true })).toBeVisible();
-      await expect(teacherDeck.getByText(deckScore, { exact: false })).toBeVisible();
+    const learnerReport = await learnerContext.newPage();
+    const teacherReport = await teacherContext.newPage();
+    await signIn(page, student, deckPath);
+    await signIn(learnerReport, student, reportPath);
+    await signIn(teacherReport, teacher, teacherPath);
+    await page.getByRole("button", { name: "Non", exact: true }).click();
+    const beforeCompletion = Date.now();
+    for (const [index] of cards.entries()) await rate(page, index === 9 ? "À revoir" : "J’ai trouvé");
+    await expect(page.getByRole("heading", { name: "Séance terminée" })).toBeVisible();
+
+    const lastSession = async () => (await (await page.request.get(origin + reviewPath)).json()).progress.summary.lastSession;
+    const completed = await lastSession();
+    expect(completed).toMatchObject({ known: 9, total: 10 });
+    expect(completed.completedAt).toBeGreaterThanOrEqual(beforeCompletion);
+    expect(completed.completedAt).toBeLessThanOrEqual(Date.now());
+
+    const database = new DatabaseSync(join(dataDir, "progress", "progress.sqlite3"));
+    const prior = { known: 9, total: 10, completedAt: Date.parse("2026-11-29T17:42:00Z") };
+    const score = "Dernière séance : 9 sur 10";
+    const checkPrior = async () => {
+      await learnerReport.reload();
+      await teacherReport.reload();
+      await expect(learnerReport.getByText(score + " · 29 nov. 2026 à 17 h 42", { exact: true })).toBeVisible();
+      await expect(teacherReport.getByText(score + " · 29 nov. 2026 à 18 h 42", { exact: true })).toBeVisible();
+    };
+    try {
+      database.exec("UPDATE deck_progress SET state = json_remove(state, '$.lastSession.completedAt')");
+      for (const reportPage of [learnerReport, teacherReport]) {
+        await reportPage.reload();
+        await expect(reportPage.getByText(score, { exact: true })).toBeVisible();
+      }
+      database.prepare("UPDATE deck_progress SET state = json_set(state, '$.lastSession.completedAt', ?)").run(prior.completedAt);
+    } finally {
+      database.close();
     }
 
-    await checkBoth("Dernière séance : 9 sur 10", "9 cartes maîtrisées sur 10 · 90 %");
     await page.getByRole("button", { name: "Séance suivante" }).click();
     await page.reload();
     await expect(page.getByText("1 carte restante")).toBeVisible();
+    expect(await lastSession()).toEqual(prior);
+    await checkPrior();
+
     await rate(page, "À revoir");
-    await checkBoth("Dernière séance : 0 sur 1", "9 cartes maîtrisées sur 10 · 90 %");
+    await expect(page.getByText(/^Dernière séance : 0 sur 1 · /)).toBeVisible();
+    expect(await lastSession()).toMatchObject({ known: 0, total: 1, completedAt: expect.any(Number) });
     await page.reload();
     await page.getByRole("button", { name: "Annuler" }).click();
-    await teacherPage.reload();
-    await expect(teacherDeck.getByText("Dernière séance : 9 sur 10")).toBeVisible();
+    await expect(page.locator(".answer-question")).toBeVisible();
+    expect(await lastSession()).toEqual(prior);
+    await checkPrior();
+
     await page.getByRole("button", { name: "J’ai trouvé" }).click();
-    await checkBoth("Dernière séance : 1 sur 1", "10 cartes maîtrisées sur 10 · 100 %");
+    await expect(page.getByText(/^Dernière séance : 1 sur 1 · /)).toBeVisible();
+    const final = await lastSession();
+    expect(final).toMatchObject({ known: 1, total: 1, completedAt: expect.any(Number) });
+    for (const reportPage of [learnerReport, teacherReport]) {
+      await reportPage.reload();
+      const result = reportPage.getByText(/^Dernière séance : 1 sur 1 · /);
+      await expect(result.locator("time")).toHaveAttribute("datetime", new Date(final.completedAt).toISOString());
+    }
   } finally {
-    await teacherContext.close();
+    await Promise.all([learnerContext.close(), teacherContext.close()]);
   }
 });
 
@@ -448,6 +485,8 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
   const manifestPath = join(dataDir, "manifest.json");
   const manifest = JSON.parse(await readFile(manifestPath, "utf8"));
   const course = manifest.courses[0];
+  const courseTitle = "Navigation aérienne et principes de sécurité pour les équipages de dirigeables";
+  course.title = courseTitle;
   course.conceptsFile = "concepts.json";
   course.decks.find((deck: { id: string }) => deck.id === "complete").file = "supports/global.json";
   course.decks.unshift({ id: "intro", title: introTitle, file: "supports/intro.json" });
@@ -489,6 +528,15 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
     const toggle = reportPage.getByRole("button", { name: "Filtrer la progression" });
     const byChapter = reportPage.getByRole("button", { name: "Par chapitre", exact: true });
     const byConcept = reportPage.getByRole("button", { name: "Par notion", exact: true });
+    await expect(toggle).toBeVisible();
+    await expect(toggle).toHaveText("Filtrer");
+    await expect(toggle.locator("svg")).toBeVisible();
+    const heading = reportPage.getByRole("heading", { name: courseTitle, exact: true });
+    await expect(heading).toBeVisible();
+    const titleBounds = (await heading.boundingBox())!;
+    const filterBounds = (await toggle.boundingBox())!;
+    expect(titleBounds.x + titleBounds.width).toBeLessThan(filterBounds.x);
+    expect(filterBounds.x + filterBounds.width).toBeLessThanOrEqual(reportPage.viewportSize()!.width);
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(byChapter).toBeHidden();
     await expect(byConcept).toBeHidden();

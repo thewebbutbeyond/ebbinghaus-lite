@@ -66,7 +66,7 @@
   color: var(--muted-foreground);
 }
 
-.lite-correction-month > .lite-subheading {
+.lite-correction-month + .lite-correction-month > .lite-subheading {
   border-block-start: 1px solid var(--border);
   padding-block-start: 1.125rem;
 }

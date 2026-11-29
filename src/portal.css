@@ -22,7 +22,7 @@
   width: 44px;
   height: 44px;
   min-height: 0;
-  border-radius: 50%;
+  border-radius: 6px;
 }
 
 .portal-account summary .icon {
@@ -140,9 +140,8 @@
 }
 
 .portal-progress-toggle {
-  width: 44px;
   min-height: 44px;
-  padding: 0;
+  padding: 0 0.75rem;
 }
 
 .portal-progress-choices {

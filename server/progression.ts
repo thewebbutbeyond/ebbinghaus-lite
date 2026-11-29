@@ -106,11 +106,12 @@ function advance(deck: Deck, state: State, action: ReviewAction): boolean {
     previousRatedAt: state.ratingsAt?.[card],
   };
   state.ratings[card] = action;
-  (state.ratingsAt ??= {})[card] = Date.now();
+  const ratedAt = Date.now();
+  (state.ratingsAt ??= {})[card] = ratedAt;
   if (state.session && action === "known") state.session = { ...state.session, known: state.session.known + 1 };
   if (finished) {
     state.sessions++;
-    state.lastSession = state.session ?? null;
+    state.lastSession = state.session ? { ...state.session, completedAt: ratedAt } : null;
     state.session = undefined;
     if (state.firstMastery === null && countMastered(state) === deck.cards.length) state.firstMastery = state.sessions;
   }

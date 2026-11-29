@@ -25,6 +25,8 @@ const logout = document.querySelector<HTMLButtonElement>("#portal-logout")!;
 const account = document.querySelector<HTMLDetailsElement>("#portal-account")!;
 const progressLinks = document.querySelector<HTMLElement>("#portal-progress-links")!;
 const catalogCourses = catalog.flatMap(institution => institution.departments.flatMap(department => department.courses));
+const sessionDate = new Intl.DateTimeFormat("fr-BE", { dateStyle: "medium" });
+const sessionTime = new Intl.DateTimeFormat("fr-BE", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
 const tabs = typeof BroadcastChannel === "undefined" ? null : new BroadcastChannel("ebbinghaus-portal-auth");
 let navigation = new AbortController();
 let deck: TrackedDeck | null = null;
@@ -248,8 +250,14 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
     details.push(el("p", "", revisionLabel));
   }
   if (summary.lastSession) {
-    const { known, total } = summary.lastSession;
-    details.push(el("p", "", `Dernière séance : ${known} sur ${total}`));
+    const { known, total, completedAt } = summary.lastSession;
+    const result = el("p", "", `Dernière séance : ${known} sur ${total}`);
+    if (completedAt !== undefined) {
+      const time = el("time", "", `${sessionDate.format(completedAt)} à ${sessionTime.format(completedAt).replace(":", " h ")}`);
+      time.dateTime = new Date(completedAt).toISOString();
+      result.append(" · ", time);
+    }
+    details.push(result);
   }
   if (summary.difficulties.length) {
     const questions = el("ul");
@@ -298,7 +306,7 @@ function showProgressCourses(report: { name: string; courses: Named[] }, student
 
 function progressFilter(content: HTMLElement, chapters: HTMLElement, notions: HTMLElement): HTMLElement {
   const filter = el("div", "portal-progress-filter");
-  const toggle = el("button", "button button-outline portal-progress-toggle");
+  const toggle = el("button", "button button-outline portal-progress-toggle", "Filtrer");
   toggle.type = "button";
   const label = "Filtrer la progression";
   toggle.title = label;

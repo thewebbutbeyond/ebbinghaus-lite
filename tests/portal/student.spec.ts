@@ -261,7 +261,7 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await expect(page.getByRole("heading", { name: "local.json" })).toBeVisible();
 });
 
-test("le bouton Compte est circulaire et un clic à côté ferme le menu", async ({ page, isMobile }) => {
+test("le bouton Compte est un carré arrondi et un clic à côté ferme le menu", async ({ page, isMobile }) => {
   await page.goto(origin + "/portal/");
   await signIn(page, 0);
   const button = page.locator("#portal-account > summary");
@@ -270,7 +270,7 @@ test("le bouton Compte est circulaire et un clic à côté ferme le menu", async
   const bounds = await button.boundingBox();
   expect(bounds?.width).toBe(44);
   expect(bounds?.height).toBe(44);
-  await expect(button).toHaveCSS("border-radius", "50%");
+  await expect(button).toHaveCSS("border-radius", "6px");
   await button.click();
   await expect(menu).toBeVisible();
   const title = page.getByRole("heading", { name: "Mes cours" });
