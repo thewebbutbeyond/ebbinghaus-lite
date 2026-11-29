@@ -174,7 +174,7 @@ test("two accounts see 50% in one session, then 100% in two sessions, with cross
       for (const reportPage of [resumed, teacherPage]) {
         await expect(reportPage.getByText("🎉 Paquet maîtrisé en 2 séances !", { exact: true })).toBeVisible();
         await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : aucune", { exact: true })).toBeVisible();
-        await expect(reportPage.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /)).toBeVisible();
+        await expect(reportPage.getByText(/^📅 Dernière séance : 1 sur 1 · /)).toBeVisible();
       }
     });
 
@@ -351,7 +351,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
   await expect(page.locator(".question-text")).toHaveText(secondQuestion);
   await rate(page, "J’ai trouvé");
   await expect(page.getByText("📖 Révisions depuis la maîtrise : 1 séance")).toBeVisible();
-  await expect(page.getByText("📅 Dernière séance de révision : 1 sur 2")).toBeVisible();
+  await expect(page.getByText("📅 Dernière séance : 1 sur 2")).toBeVisible();
   await expect(page.getByText(firstQuestion, { exact: true })).toBeVisible();
 
   const teacherContext = await browser.newContext(info.project.use);
@@ -363,7 +363,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     for (const reportPage of [page, teacherPage]) {
       await expect(reportPage.getByText("🎉 Paquet maîtrisé en 2 séances !", { exact: true })).toBeVisible();
       await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : 1 séance", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText(/^📅 Dernière séance de révision : 1 sur 2 · /)).toBeVisible();
+      await expect(reportPage.getByText(/^📅 Dernière séance : 1 sur 2 · /)).toBeVisible();
       await checkProgress(reportPage, "💪 1 carte maîtrisée sur 2 • 50 %", [firstQuestion]);
     }
     const other = await otherContext.newPage();
@@ -386,7 +386,7 @@ test("un paquet maîtrisé avant la mise à jour relance toutes les cartes et is
     await teacherPage.reload();
     for (const reportPage of [page, teacherPage]) {
       await expect(reportPage.getByText("📖 Révisions depuis la maîtrise : 2 séances", { exact: true })).toBeVisible();
-      await expect(reportPage.getByText(/^📅 Dernière séance de révision : 1 sur 1 · /)).toBeVisible();
+      await expect(reportPage.getByText(/^📅 Dernière séance : 1 sur 1 · /)).toBeVisible();
     }
     await page.goto(origin + deckPath);
     await page.getByRole("button", { name: "Réviser à nouveau" }).click();
@@ -459,12 +459,12 @@ test("la dernière séance conserve son score et sa date lors d’une reprise ou
     await checkPrior();
 
     await page.getByRole("button", { name: "J’ai trouvé" }).click();
-    await expect(page.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /)).toBeVisible();
+    await expect(page.getByText(/^📅 Dernière séance : 1 sur 1 · /)).toBeVisible();
     const final = await lastSession();
     expect(final).toMatchObject({ known: 1, total: 1, completedAt: expect.any(Number) });
     for (const reportPage of [learnerReport, teacherReport]) {
       await reportPage.reload();
-      const result = reportPage.getByText(/^📅 Dernière séance de maîtrise : 1 sur 1 · /);
+      const result = reportPage.getByText(/^📅 Dernière séance : 1 sur 1 · /);
       await expect(result.locator("time")).toHaveAttribute("datetime", new Date(final.completedAt).toISOString());
     }
   } finally {
@@ -674,7 +674,7 @@ test("le premier résultat de maîtrise présente le score horodaté dans le bil
       "💪 2 cartes maîtrisées sur 2 • 100 %",
       "🎉 Paquet maîtrisé en 1 séance !",
       "📖 Révisions depuis la maîtrise : aucune",
-      "📅 Dernière séance de maîtrise : 2 sur 2 · 29 nov. 2026 à 13 h 29",
+      "📅 Dernière séance : 2 sur 2 · 29 nov. 2026 à 13 h 29",
     ]);
     await expect(deck.locator("[aria-hidden=true]")).toHaveText(["💪", "🎉", "📖", "📅"]);
     await expect(deck.locator("time")).toHaveAttribute("datetime", "2026-11-29T12:29:00.000Z");

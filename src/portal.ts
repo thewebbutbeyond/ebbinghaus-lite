@@ -276,9 +276,7 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
   }
   if (lastSession) {
     const { known, total, completedAt } = lastSession;
-    const label = firstMastery === null ? "Dernière séance"
-      : revisions === 0 ? "Dernière séance de maîtrise" : "Dernière séance de révision";
-    const result = progressLine(`${label} : ${known} sur ${total}`, "📅");
+    const result = progressLine(`Dernière séance : ${known} sur ${total}`, "📅");
     if (completedAt !== undefined) {
       const time = el("time", "", `${sessionDate.format(completedAt)} à ${sessionTime.format(completedAt).replace(":", " h ")}`);
       time.dateTime = new Date(completedAt).toISOString();
