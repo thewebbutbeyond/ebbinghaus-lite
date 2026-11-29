@@ -262,24 +262,31 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await expect(page.getByRole("heading", { name: "local.json" })).toBeVisible();
 });
 
-test("le bouton Compte est un carré arrondi et un clic à côté ferme le menu", async ({ page, isMobile }) => {
+test("le bouton Compte réunit le nom et l’icône dans un rectangle arrondi", async ({ page, isMobile }) => {
   await page.goto(origin + "/portal/");
   await signIn(page, 0);
   const button = page.locator("#portal-account > summary");
   const menu = page.getByRole("navigation", { name: "Compte" });
   await expect(button).toBeVisible();
   const bounds = await button.boundingBox();
-  expect(bounds?.width).toBe(44);
+  const name = button.locator("#portal-account-name");
+  const glyph = button.locator("svg");
+  const nameBox = await name.boundingBox();
+  const glyphBox = await glyph.boundingBox();
+  expect(bounds!.width).toBeGreaterThan(44);
+  expect(nameBox!.x).toBeGreaterThan(bounds!.x);
+  expect(nameBox!.x + nameBox!.width).toBeLessThan(glyphBox!.x);
+  expect(glyphBox!.x + glyphBox!.width).toBeLessThan(bounds!.x + bounds!.width);
   expect(bounds?.height).toBe(44);
   await expect(button).toHaveCSS("border-radius", "6px");
-  await button.click();
+  await name.click();
   await expect(menu).toBeVisible();
   const title = page.getByRole("heading", { name: "Mes cours" });
   const outside = { position: { x: 4, y: 4 } };
   if (isMobile) await title.tap(outside);
   else await title.click(outside);
   await expect(menu).toBeHidden();
-  await button.click();
+  await glyph.click();
   await menu.getByRole("link", { name: "Ma progression" }).click();
   await expect(page.getByRole("heading", { name: "Ma progression" })).toBeVisible();
 });

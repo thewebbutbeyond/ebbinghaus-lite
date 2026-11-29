@@ -12,7 +12,7 @@ import waitSvg from "./portal-wait.svg?raw";
 type Named = Readonly<{ id: string; title: string }>;
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
-type Profile = { displayName: string; teacher: boolean; students: { id: string; name: string }[] };
+type Profile = { accountLabel: string; teacher: boolean; students: { id: string; name: string }[] };
 type TrackedDeck = { name: string; cards: readonly Card[]; progress: ReviewProgress; url: string };
 type Route = { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; studentId?: string; courseId?: string } | { kind: "course"; courseId: string } |
   { kind: "deck"; courseId: string; deckId: string } |
@@ -294,7 +294,7 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
 }
 
 function updateAccount(profile: Profile): void {
-  accountName.textContent = profile.displayName;
+  accountName.textContent = profile.accountLabel;
   const courses = link("Mes cours", "#/", "button button-text");
   courses.prepend(icon("book"));
   const teacherMenu = profile.teacher || profile.students.length > 0;

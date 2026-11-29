@@ -21,7 +21,7 @@ type Course = {
   documents: ReadonlyMap<string, Document>;
   concepts?: CourseConcepts;
 };
-type Account = Readonly<{ id: string; displayName: string; fullName: string; role: "teacher" | "student"; passwordHash: string }>;
+type Account = Readonly<{ id: string; displayName: string; fullName: string; accountLabel: string; role: "teacher" | "student"; passwordHash: string }>;
 type Library = {
   accounts: ReadonlyMap<string, Account>;
   courses: ReadonlyMap<string, Course>;
@@ -195,6 +195,12 @@ async function loadCourse(root: string, entry: unknown): Promise<Course> {
   return { summary, decks, documents, concepts };
 }
 
+function abbreviatedName(displayName: string, fullName: string): string {
+  if (!fullName.startsWith(displayName + " ")) return displayName;
+  const parts = fullName.slice(displayName.length).trim().split(/[\s-]+/u).filter(Boolean);
+  return [displayName, ...parts.map(part => [...part][0]!.toLocaleUpperCase("fr") + ".")].join(" ");
+}
+
 export async function loadLibrary(dataDir: string): Promise<Library> {
   const root = await realpath(dataDir);
   let input: unknown;
@@ -225,7 +231,7 @@ export async function loadLibrary(dataDir: string): Promise<Library> {
     if (students.includes(accountId) || new Set(students).size !== students.length) invalid("accounts.progressStudents");
     const role = value.role === undefined ? "student" : value.role;
     if (role !== "teacher" && role !== "student") invalid("accounts.role");
-    accounts.set(login, { id: accountId, displayName, fullName, role, passwordHash });
+    accounts.set(login, { id: accountId, displayName, fullName, accountLabel: abbreviatedName(displayName, fullName), role, passwordHash });
     if (students.length) progressStudents.set(accountId, new Set(students));
     assignments.set(accountId, new Set());
   }

@@ -10,32 +10,25 @@
 }
 
 .portal-account-name {
-  flex: 1;
   min-width: 0;
   overflow: hidden;
   text-overflow: ellipsis;
   white-space: nowrap;
-  text-align: end;
-  font-size: .875rem;
-  font-weight: 500;
-}
-
-.portal-account-name:empty {
-  display: none;
 }
 
 .portal-account {
   position: relative;
+  min-width: 0;
   z-index: 1;
 }
 
 .portal-account summary {
+  max-width: 100%;
+  min-width: 44px;
+  min-height: 44px;
+  padding: 0 12px;
   cursor: pointer;
   list-style: none;
-  padding: 0;
-  width: 44px;
-  height: 44px;
-  min-height: 0;
   border-radius: 6px;
 }
 
