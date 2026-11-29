@@ -265,8 +265,7 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
   const details: HTMLElement[] = [];
   const { firstMastery, revisions, lastSession } = summary;
   if (firstMastery !== null) {
-    details.push(progressLine(firstMastery === 1 ? "Paquet maîtrisé dès la première séance !"
-      : `Paquet maîtrisé en ${firstMastery} séances !`, "🎉"));
+    details.push(progressLine(`Paquet maîtrisé en ${firstMastery} séance${firstMastery === 1 ? "" : "s"} !`, "🎉"));
     const revisionCount = revisions === 0 ? "aucune" : `${revisions} séance${revisions === 1 ? "" : "s"}`;
     details.push(progressLine(`Révisions depuis la maîtrise : ${revisionCount}`, "📖"));
   }

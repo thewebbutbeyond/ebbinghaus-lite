@@ -541,7 +541,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
     await expect(byChapter).toBeHidden();
     await expect(byConcept).toBeHidden();
-    await expect(reportPage.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
+    await expect(reportPage.getByText("🎉 Paquet maîtrisé en 1 séance !", { exact: true })).toBeVisible();
 
     await toggle.focus();
     await reportPage.keyboard.press("Enter");
@@ -602,7 +602,7 @@ test("la vue par notion répartit les réponses du paquet global entre les chapi
     await expect(byChapter).toHaveAttribute("aria-pressed", "false");
     await byChapter.click();
     await expect(toggle).toHaveAttribute("aria-expanded", "false");
-    await expect(reportPage.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
+    await expect(reportPage.getByText("🎉 Paquet maîtrisé en 1 séance !", { exact: true })).toBeVisible();
     await expect(chapters).toHaveCount(0);
   }
 
@@ -641,7 +641,7 @@ test("le premier résultat de maîtrise présente le score horodaté dans le bil
   await page.getByRole("button", { name: "Non", exact: true }).click();
   await rate(page, "J’ai trouvé");
   await rate(page, "J’ai trouvé");
-  await expect(page.getByText("🎉 Paquet maîtrisé dès la première séance !", { exact: true })).toBeVisible();
+  await expect(page.getByText("🎉 Paquet maîtrisé en 1 séance !", { exact: true })).toBeVisible();
   await expect(page.getByText("📖 Révisions depuis la maîtrise : aucune", { exact: true })).toBeVisible();
 
   const completedAt = Date.parse("2026-11-29T12:29:00Z");
@@ -659,7 +659,7 @@ test("le premier résultat de maîtrise présente le score horodaté dans le bil
     const deck = learner.locator(".portal-item").filter({ has: learner.getByRole("heading", { name: deckTitle }) });
     await expect(deck.locator(":scope > p")).toHaveText([
       "💪 2 cartes maîtrisées sur 2 • 100 %",
-      "🎉 Paquet maîtrisé dès la première séance !",
+      "🎉 Paquet maîtrisé en 1 séance !",
       "📖 Révisions depuis la maîtrise : aucune",
       "📅 Dernière séance de maîtrise : 2 sur 2 · 29 nov. 2026 à 13 h 29",
     ]);
