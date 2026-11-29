@@ -6,6 +6,7 @@ const copy = {
     username: "Username",
     password: "Password",
     checking: "Checking…",
+    forgot: "Forgot your password?",
     contact: "Contact us",
     incorrect: "Incorrect username or password.",
     genericError: "Something went wrong.",
@@ -16,6 +17,7 @@ const copy = {
     username: "Nom d’utilisateur",
     password: "Mot de passe",
     checking: "Vérification…",
+    forgot: "Mot de passe oublié ?",
     contact: "Nous contacter",
     incorrect: "Nom d’utilisateur ou mot de passe incorrect.",
     genericError: "Une erreur est survenue.",
@@ -65,7 +67,7 @@ export function renderAccess(signal: AbortSignal, signedIn: () => void): HTMLEle
   const details = el("p", "access-note");
   const contact = el("a", "", t.contact);
   contact.href = contactUrl();
-  details.append(contact);
+  details.append(t.forgot + " ", contact);
   form.append(el("h1", "", t.signIn), username.wrapper, password.wrapper, notice, submit, details);
   page.append(form);
 
