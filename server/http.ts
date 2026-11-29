@@ -272,10 +272,12 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
       status(response, 204);
       return;
     }
-    const teacher = accountsById.get(session.accountId)!.role === "teacher";
+    const viewer = accountsById.get(session.accountId)!;
+    const teacher = viewer.role === "teacher";
     const students = library.progressStudents.get(session.accountId);
     if (path === "/api/profile" && method === "GET") {
       return json(response, 200, {
+        displayName: viewer.displayName,
         teacher,
         students: [...(students ?? [])].map(id => ({ id, name: accountsById.get(id)!.fullName })),
       });

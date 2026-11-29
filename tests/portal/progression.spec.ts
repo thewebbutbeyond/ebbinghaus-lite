@@ -55,7 +55,7 @@ test.beforeEach(async () => {
   const learner = manifest.accounts.find((account: { id: string }) => account.id === "alice");
   learner.displayName = learnerName;
   learner.fullName = learnerFullName;
-  manifest.accounts.push({ id: "teacher", email: teacher.email, passwordHash, role: "teacher", progressStudents: ["alice"] });
+  manifest.accounts.push({ id: "teacher", email: teacher.email, displayName: "Camille", passwordHash, role: "teacher", progressStudents: ["alice"] });
   manifest.assignments.push({ accountId: "sam", courseId: "dirigeables" });
   manifest.assignments.push({ accountId: "alice", courseId: "phares" });
   manifest.courses.push({ id: "inedit", title: "Cours non attribué" });
@@ -294,6 +294,9 @@ test("a changed deck retains its saved progress and other decks stay available",
 
 test("le professeur consulte le catalogue entier et les cartes, l’élève retrouve ses cours attribués", async ({ page, browser }, info) => {
   await signIn(page, teacher);
+  const viewer = page.locator("#portal-account-name");
+  await expect(viewer).toHaveText("Camille");
+  await expect(viewer).toBeVisible();
   const open = (title: string) => page.getByRole("link", { name: "Ouvrir — " + title });
   await open("Cours non attribué").click();
   await expect(page.getByRole("heading", { name: "Cours non attribué" })).toBeVisible();
@@ -304,10 +307,13 @@ test("le professeur consulte le catalogue entier et les cartes, l’élève retr
   await page.getByText(firstQuestion, { exact: true }).click();
   await expect(page.getByText("Une aire d’amarrage libre.")).toBeVisible();
   await report(page, "Progression de " + learnerName);
+  await expect(viewer).toHaveText("Camille");
   const pupil = await browser.newContext(info.project.use);
   try {
     const learner = await pupil.newPage();
     await signIn(learner, student);
+    await expect(learner.locator("#portal-account-name")).toHaveText(learnerName);
+    await expect(learner.locator("#portal-account > summary")).toHaveAccessibleDescription(learnerName);
     await expect(learner.getByRole("link", { name: "Ouvrir — " + demoTitle })).toBeVisible();
     await expect(learner.getByText("Cours non attribué")).toHaveCount(0);
     await report(learner, "Ma progression");

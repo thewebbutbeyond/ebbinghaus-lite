@@ -1,5 +1,5 @@
 .portal-header {
-  flex-wrap: wrap;
+  flex-wrap: nowrap;
   gap: 0.5rem;
 }
 
@@ -9,9 +9,23 @@
   text-decoration: none;
 }
 
+.portal-account-name {
+  flex: 1;
+  min-width: 0;
+  overflow: hidden;
+  text-overflow: ellipsis;
+  white-space: nowrap;
+  text-align: end;
+  font-size: .875rem;
+  font-weight: 500;
+}
+
+.portal-account-name:empty {
+  display: none;
+}
+
 .portal-account {
   position: relative;
-  margin-inline-start: auto;
   z-index: 1;
 }
 

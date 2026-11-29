@@ -245,6 +245,7 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await page.keyboard.press("Enter");
   await expect(sibling.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await expect(sibling.getByText("Que signale la balise violette ?")).toHaveCount(0);
+  await expect(sibling.locator("#portal-account-name")).toBeEmpty();
   await sibling.close();
   await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await page.goBack();

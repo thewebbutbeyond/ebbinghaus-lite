@@ -12,7 +12,7 @@ import waitSvg from "./portal-wait.svg?raw";
 type Named = Readonly<{ id: string; title: string }>;
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
-type Profile = { teacher: boolean; students: { id: string; name: string }[] };
+type Profile = { displayName: string; teacher: boolean; students: { id: string; name: string }[] };
 type TrackedDeck = { name: string; cards: readonly Card[]; progress: ReviewProgress; url: string };
 type Route = { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; studentId?: string; courseId?: string } | { kind: "course"; courseId: string } |
   { kind: "deck"; courseId: string; deckId: string } |
@@ -26,6 +26,7 @@ const back = document.querySelector<HTMLAnchorElement>("#portal-back")!;
 const brand = document.querySelector<HTMLAnchorElement>(".portal-header .brand")!;
 const logout = document.querySelector<HTMLButtonElement>("#portal-logout")!;
 const account = document.querySelector<HTMLDetailsElement>("#portal-account")!;
+const accountName = document.querySelector<HTMLElement>("#portal-account-name")!;
 const progressLinks = document.querySelector<HTMLElement>("#portal-progress-links")!;
 const catalogCourses = catalog.flatMap(institution => institution.departments.flatMap(department => department.courses));
 const sessionDate = new Intl.DateTimeFormat("fr-BE", { dateStyle: "medium" });
@@ -99,7 +100,10 @@ function showWait(label: string): void {
 function setAuthenticated(value: boolean): void {
   authenticated = value;
   account.hidden = !value;
-  if (!value) progressLinks.replaceChildren();
+  if (!value) {
+    accountName.textContent = "";
+    progressLinks.replaceChildren();
+  }
   brand.href = value ? "/portal/" : loginUrl();
 }
 
@@ -290,6 +294,7 @@ function progressDetails(summary: ProgressSummary): HTMLElement[] {
 }
 
 function updateAccount(profile: Profile): void {
+  accountName.textContent = profile.displayName;
   const courses = link("Mes cours", "#/", "button button-text");
   courses.prepend(icon("book"));
   const teacherMenu = profile.teacher || profile.students.length > 0;
