@@ -10,7 +10,7 @@ import { openProgress } from "./progression.ts";
 const cookieName = "ebbinghaus_portal";
 const sessionSeconds = 8 * 60 * 60;
 const jsonBodyLimit = 4096;
-const reviewActions = new Set<unknown>(["ordered", "shuffle", "known", "again", "undo", "next"]);
+const reviewActions = new Set<unknown>(["ordered", "shuffle", "known", "again", "undo", "next", "restart"]);
 const types = {
   js: "text/javascript; charset=utf-8",
   css: "text/css; charset=utf-8",

@@ -2,7 +2,7 @@ import { mkdirSync } from "node:fs";
 import { join } from "node:path";
 import { DatabaseSync } from "node:sqlite";
 import { start } from "../src/session.ts";
-import type { ProgressSummary, ReviewAction, ReviewProgress } from "../src/progression.ts";
+import type { ProgressSummary, ReviewAction, ReviewProgress, SessionResult } from "../src/progression.ts";
 import type { Deck } from "./library.ts";
 
 type Rating = "known" | "again";
@@ -11,11 +11,47 @@ type State = {
   queue: readonly number[];
   ratings: (Rating | null)[];
   sessions: number;
-  last: { card: number; previous: Rating | null; finished: boolean } | null;
+  firstMastery: number | null;
+  session?: SessionResult;
+  lastSession: SessionResult | null;
+  last: {
+    card: number; previous: Rating | null; finished: boolean;
+    session?: SessionResult; previousSession?: SessionResult | null;
+  } | null;
 };
 
 function initial(deck: Deck): State {
-  return { queue: [], ratings: deck.cards.map(() => null), sessions: 0, last: null };
+  return { queue: [], ratings: deck.cards.map(() => null), sessions: 0, firstMastery: null, lastSession: null, last: null };
+}
+
+function countMastered(state: State): number {
+  return state.ratings.filter(rating => rating === "known").length;
+}
+
+function readState(json: string): State {
+  const state = JSON.parse(json) as State;
+  const completed = state.sessions > 0 && (state.queue.length === 0 || state.last?.finished);
+  if (state.firstMastery === undefined) {
+    state.firstMastery = completed && countMastered(state) === state.ratings.length ? state.sessions : null;
+  }
+  // A historical first session covered the full deck. Later historical totals
+  // cannot be recovered from the latest ratings alone.
+  if (state.lastSession === undefined) {
+    state.lastSession = completed && state.sessions === 1
+      ? { known: countMastered(state), total: state.ratings.length } : null;
+  }
+  if (!state.session && state.queue.length) {
+    if (state.sessions === 0) state.session = { known: countMastered(state), total: state.ratings.length };
+    else if (state.last?.finished) state.session = { known: 0, total: state.queue.length };
+  }
+  return state;
+}
+
+function startQueue(state: State, queue: readonly number[]): boolean {
+  if (!queue.length) return false;
+  state.queue = queue;
+  state.session = { known: 0, total: queue.length };
+  return true;
 }
 
 function advance(deck: Deck, state: State, action: ReviewAction): boolean {
@@ -23,22 +59,29 @@ function advance(deck: Deck, state: State, action: ReviewAction): boolean {
     if (state.queue.length || state.sessions) return false;
     const session = start({ kind: "ready", name: deck.title, cards: deck.cards }, action === "shuffle");
     if (session.kind !== "question") return false;
-    state.queue = session.queue;
-    return true;
+    return startQueue(state, session.queue);
+  }
+
+  if (action === "restart") {
+    if (state.queue.length || state.firstMastery === null || countMastered(state) !== deck.cards.length) return false;
+    state.last = null;
+    return startQueue(state, deck.cards.map((_, index) => index));
   }
 
   if (action === "next") {
     if (state.queue.length || !state.sessions) return false;
-    state.queue = state.ratings.flatMap((rating, index) => rating === "again" ? [index] : []);
-    return state.queue.length > 0;
+    return startQueue(state, state.ratings.flatMap((rating, index) => rating === "again" ? [index] : []));
   }
 
   if (action === "undo") {
     const last = state.last;
     if (!last) return false;
     state.ratings[last.card] = last.previous;
+    state.session = last.session;
     if (last.finished) {
+      if (state.firstMastery === state.sessions) state.firstMastery = null;
       state.sessions--;
+      state.lastSession = last.previousSession ?? null;
       state.queue = [last.card];
     } else {
       state.queue = [last.card, ...state.queue];
@@ -51,20 +94,31 @@ function advance(deck: Deck, state: State, action: ReviewAction): boolean {
   if (card === undefined) return false;
   state.queue = state.queue.slice(1);
   const finished = state.queue.length === 0;
-  state.last = { card, previous: state.ratings[card]!, finished };
+  state.last = {
+    card, previous: state.ratings[card]!, finished,
+    session: state.session, previousSession: state.lastSession,
+  };
   state.ratings[card] = action;
-  if (finished) state.sessions++;
+  if (state.session && action === "known") state.session = { ...state.session, known: state.session.known + 1 };
+  if (finished) {
+    state.sessions++;
+    state.lastSession = state.session ?? null;
+    state.session = undefined;
+    if (state.firstMastery === null && countMastered(state) === deck.cards.length) state.firstMastery = state.sessions;
+  }
   return true;
 }
 
 function summarize(deck: Deck, state: State): ProgressSummary {
-  let mastered = 0;
   const difficulties: string[] = [];
   for (const [index, rating] of state.ratings.entries()) {
-    if (rating === "known") mastered++;
     if (rating === "again") difficulties.push(deck.cards[index]!.question);
   }
-  return { mastered, total: deck.cards.length, sessions: state.sessions, difficulties };
+  const sessions = state.firstMastery ?? state.sessions;
+  return {
+    mastered: countMastered(state), total: deck.cards.length, sessions, difficulties,
+    firstMastery: state.firstMastery, revisions: state.sessions - sessions, lastSession: state.lastSession,
+  };
 }
 
 function snapshot(deck: Deck, state: State, revision: number): ReviewProgress {
@@ -104,7 +158,7 @@ export function openProgress(dataDir: string) {
       { fingerprint: string; revision: number; state: string } | undefined;
     if (!row) return { state: initial(deck), revision: 0 };
     if (row.fingerprint !== deck.fingerprint) return null;
-    return { state: JSON.parse(row.state) as State, revision: row.revision };
+    return { state: readState(row.state), revision: row.revision };
   }
 
   return {

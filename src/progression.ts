@@ -1,9 +1,14 @@
-export type ReviewAction = "ordered" | "shuffle" | "known" | "again" | "undo" | "next";
+export type ReviewAction = "ordered" | "shuffle" | "known" | "again" | "undo" | "next" | "restart";
+
+export type SessionResult = { known: number; total: number };
 
 export type ProgressSummary = {
   mastered: number;
   total: number;
   sessions: number;
+  firstMastery: number | null;
+  revisions: number;
+  lastSession: SessionResult | null;
   difficulties: string[];
 };
 

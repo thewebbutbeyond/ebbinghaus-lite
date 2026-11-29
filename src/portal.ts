@@ -231,7 +231,29 @@ function showCourse(course: Course, focus: boolean): void {
 function progressLabel(summary: ProgressSummary): string {
   const { mastered, total, sessions } = summary;
   const percentage = Math.floor(mastered * 100 / total);
-  return `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total} · ${percentage} % · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`;
+  const score = `${mastered} carte${mastered > 1 ? "s maîtrisées" : " maîtrisée"} sur ${total} · ${percentage} %`;
+  if (summary.firstMastery !== null) return score;
+  return `${score} · ${sessions} séance${sessions === 1 ? "" : "s"} terminée${sessions === 1 ? "" : "s"}`;
+}
+
+function progressDetails(summary: ProgressSummary): HTMLElement[] {
+  const details: HTMLElement[] = [];
+  if (summary.firstMastery !== null) {
+    const sessions = summary.firstMastery;
+    const revisions = summary.revisions;
+    details.push(el("p", "", `Première maîtrise en ${sessions} séance${sessions === 1 ? "" : "s"}`));
+    details.push(el("p", "", `${revisions} révision${revisions === 1 ? " terminée" : "s terminées"}`));
+  }
+  if (summary.lastSession) {
+    const { known, total } = summary.lastSession;
+    details.push(el("p", "", `Dernière séance : ${known} sur ${total}`));
+  }
+  if (summary.difficulties.length) {
+    const questions = el("ul");
+    for (const question of summary.difficulties) questions.append(el("li", "", question));
+    details.push(el("p", "", "À revoir"), questions);
+  }
+  return details;
 }
 
 function updateAccount(profile: Profile): void {
@@ -286,12 +308,7 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
     const item = el("li", "panel portal-item");
     item.append(el("h2", "", deck.title));
     if (deck.summary) {
-      item.append(el("p", "", progressLabel(deck.summary)));
-      if (deck.summary.difficulties.length) {
-        const questions = el("ul");
-        for (const question of deck.summary.difficulties) questions.append(el("li", "", question));
-        item.append(el("p", "", "À revoir"), questions);
-      }
+      item.append(el("p", "", progressLabel(deck.summary)), ...progressDetails(deck.summary));
     } else {
       item.append(el("p", "", "Le contenu du paquet a changé. La progression est conservée en attente de sa restauration."));
     }
@@ -323,8 +340,9 @@ function showDeck(focus?: string): void {
     heading.tabIndex = -1;
     const summary = el("p", "", progressLabel(progress.summary));
     summary.setAttribute("role", "status");
-    panel.append(heading, summary);
-    if (!complete) panel.append(action("Séance suivante", "next", "button-primary"));
+    panel.append(heading, summary, ...progressDetails(progress.summary));
+    panel.append(complete ? action("Réviser à nouveau", "restart", "button-primary")
+      : action("Séance suivante", "next", "button-primary"));
     page.append(panel);
     if (progress.canUndo) page.append(action("Annuler", "undo", "button-text", "undo"));
     replace(page);
@@ -482,7 +500,7 @@ view.addEventListener("click", (event) => {
   if (!deck || saving) return;
   if (name === "reveal") showDeck("answer");
   else if (name === "ordered" || name === "shuffle" || name === "known" ||
-    name === "again" || name === "undo" || name === "next") {
+    name === "again" || name === "undo" || name === "next" || name === "restart") {
     void saveReview(deck, name);
   }
 });
