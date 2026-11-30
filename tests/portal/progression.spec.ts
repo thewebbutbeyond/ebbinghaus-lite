@@ -82,8 +82,7 @@ async function report(page: Page, label: string) {
     await page.getByRole("link", { name: label, exact: true }).click();
     await expect(page.locator("#portal-back")).toBeHidden();
   } else {
-    await page.locator("#portal-account > summary").click();
-    await page.getByRole("link", { name: "Mes élèves" }).click();
+    await page.locator("#student-nav").getByRole("link", { name: "Mes élèves" }).click();
     await expect(page.getByText(learnerFullName, { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Ouvrir — " + learnerFullName, exact: true }).click();
     await expect(page.locator("#portal-back")).toHaveText("Mes élèves");
@@ -368,10 +367,11 @@ test("le professeur consulte le catalogue entier et les cartes, l’élève retr
   await expect(viewer).toHaveText("Camille M.");
   await expect(viewer).toBeVisible();
   const open = (title: string) => page.getByRole("link", { name: "Ouvrir — " + title });
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Où en sont tes élèves ?");
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours" }).click();
   await open("Cours non attribué").click();
   await expect(page.getByRole("heading", { name: "Cours non attribué" })).toBeVisible();
-  await page.locator("#portal-account > summary").click();
-  await page.getByRole("navigation", { name: "Compte" }).getByRole("link", { name: "Mes cours" }).click();
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours" }).click();
   await open(demoTitle).click();
   await open(deckTitle).click();
   await page.getByText(firstQuestion, { exact: true }).click();
@@ -782,4 +782,24 @@ test("l’accueil retrouve la séance interrompue et le bilan du chapitre", asyn
   await expect(page.locator("#progress-deck-balises")).toBeInViewport();
   await nav.getByRole("link", { name: "Ma progression", exact: true }).click();
   await expect(page.getByRole("heading", { name: "Ma progression", exact: true })).toHaveCSS("text-align", "center");
+});
+
+test("l’accueil professeur ouvre le bilan de son élève après une révision", async ({ page, browser }, info) => {
+  await signIn(page, student, deckPath);
+  await command(page, "ordered", 0);
+  await command(page, "known", 1);
+  const context = await browser.newContext(info.project.use);
+  try {
+    const prof = await context.newPage();
+    await signIn(prof, teacher);
+    const recent = prof.locator(".student-recent-row");
+    await expect(recent).toHaveCount(1);
+    await expect(recent).toContainText(learnerFullName);
+    await expect(recent).toContainText("1 carte maîtrisée sur 2");
+    await recent.click();
+    await expect(prof.locator("#progress-deck-balises")).toBeInViewport();
+    await expect(prof.locator("#student-nav [aria-current=page]")).toHaveAccessibleName("Mes élèves");
+  } finally {
+    await context.close();
+  }
 });

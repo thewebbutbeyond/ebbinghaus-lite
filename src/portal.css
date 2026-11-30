@@ -52,10 +52,6 @@
   padding: 0.5rem;
 }
 
-#portal-progress-links {
-  display: grid;
-}
-
 .portal-account-menu .button {
   justify-content: flex-start;
   text-align: start;

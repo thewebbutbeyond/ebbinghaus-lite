@@ -25,6 +25,8 @@ export type DeckActivity = {
   remaining: number; toReview: number; mastered: number; total: number; updatedAt: number;
 };
 
+export type StudentActivity = DeckActivity & { studentId: string; studentName: string };
+
 export type ConceptSummary = {
   id: string;
   title: string;

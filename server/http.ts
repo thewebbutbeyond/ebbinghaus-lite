@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { idPattern, inside, loadLibrary, verifyPassword } from "./library.ts";
 import { isRecord } from "../src/import.ts";
-import type { DeckActivity, ProgressReport, ReviewAction } from "../src/progression.ts";
+import type { DeckActivity, StudentActivity, ProgressReport, ReviewAction } from "../src/progression.ts";
 import { openProgress } from "./progression.ts";
 
 const cookieName = "ebbinghaus_portal";
@@ -320,19 +320,32 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
     const assigned = library.assignments.get(session.accountId);
     if (path === "/api/courses" && method === "GET") {
       const courses = [...library.courses.values()].filter((course) => teacher || assigned?.has(course.summary.id));
-      if (url.searchParams.get("view") === "home" && !teacher && !students?.size) {
-        const activity: DeckActivity[] = [];
-        for (const course of courses) {
-          for (const deck of course.decks.values()) {
-            const stats = progress.activity(session.accountId, course.summary.id, deck);
-            if (stats) activity.push({ courseId: course.summary.id, courseTitle: course.summary.title,
-              deckId: deck.id, title: deck.title, ...stats });
+      const summaries = courses.map(({ summary: { id, title } }) => ({ id, title }));
+      if (url.searchParams.get("view") === "home") {
+        const activityFor = (accountId: string): DeckActivity[] => {
+          const activity: DeckActivity[] = [];
+          for (const courseId of library.assignments.get(accountId) ?? []) {
+            const course = library.courses.get(courseId)!;
+            for (const deck of course.decks.values()) {
+              const stats = progress.activity(accountId, courseId, deck);
+              if (stats) activity.push({ courseId, courseTitle: course.summary.title,
+                deckId: deck.id, title: deck.title, ...stats });
+            }
           }
+          return activity.sort((a, b) => b.updatedAt - a.updatedAt);
+        };
+        if (teacher || students?.size) {
+          const recent: StudentActivity[] = [];
+          for (const studentId of students ?? []) {
+            const latest = activityFor(studentId)[0];
+            if (latest) recent.push({ ...latest, studentId, studentName: accountsById.get(studentId)!.fullName });
+          }
+          recent.sort((a, b) => b.updatedAt - a.updatedAt);
+          return json(response, 200, { courses: summaries, recent: recent.slice(0, 3) });
         }
-        activity.sort((a, b) => b.updatedAt - a.updatedAt);
-        return json(response, 200, { activity, hasCourses: courses.length > 0 });
+        return json(response, 200, { activity: activityFor(session.accountId), hasCourses: courses.length > 0 });
       }
-      json(response, 200, { courses: courses.map(({ summary: { id, title } }) => ({ id, title })) });
+      json(response, 200, { courses: summaries });
       return;
     }
     const [, , collection, courseId, resource, resourceId, ...extra] = path.split("/");
