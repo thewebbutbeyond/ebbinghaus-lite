@@ -202,7 +202,7 @@ function homePage(name: string, question: string): HTMLElement {
 }
 
 function showTeacherHome(profile: Profile, recent: StudentActivity[], focus: boolean): void {
-  const page = homePage(profile.displayName, "Où en sont tes élèves ?");
+  const page = homePage(profile.displayName, "Où en sont vos élèves ?");
   const section = el("section", "student-home-section");
   section.append(el("h2", "", "Activité récente des élèves"));
   if (recent.length) {
@@ -221,7 +221,7 @@ function showTeacherHome(profile: Profile, recent: StudentActivity[], focus: boo
     section.append(list);
   } else {
     const empty = el("div", "panel student-empty");
-    empty.append(el("p", "", profile.students.length ? "Tes élèves n’ont pas encore commencé de révision." : "Aucun élève rattaché pour le moment."));
+    empty.append(el("p", "", profile.students.length ? "Vos élèves n’ont pas encore commencé de révision." : "Aucun élève rattaché pour le moment."));
     section.append(empty);
   }
   if (profile.students.length) {

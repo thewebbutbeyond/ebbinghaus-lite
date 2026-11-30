@@ -367,7 +367,7 @@ test("le professeur consulte le catalogue entier et les cartes, l’élève retr
   await expect(viewer).toHaveText("Camille M.");
   await expect(viewer).toBeVisible();
   const open = (title: string) => page.getByRole("link", { name: "Ouvrir — " + title });
-  await expect(page.getByRole("heading", { level: 1 })).toContainText("Où en sont tes élèves ?");
+  await expect(page.getByRole("heading", { level: 1 })).toContainText("Où en sont vos élèves ?");
   await page.locator("#student-nav").getByRole("link", { name: "Mes cours" }).click();
   await open("Cours non attribué").click();
   await expect(page.getByRole("heading", { name: "Cours non attribué" })).toBeVisible();
