@@ -107,6 +107,11 @@
   padding-block-start: 1rem;
 }
 
+.complete-panel > [role="status"],
+.complete-panel > .button {
+  margin-block-start: 1.5rem;
+}
+
 .portal-centered-heading {
   text-align: center;
 }
