@@ -7,7 +7,6 @@ import type { DeckActivity, ProgressReport, ProgressSummary, ReviewAction, Revie
 import { contactUrl, renderAccess } from "./access.ts";
 import { catalog } from "./lite-catalog.ts";
 import { simulationViews } from "./simulation-views.ts";
-import wavingHand from "./waving-hand.svg?inline";
 import waitSvg from "./portal-wait.svg?raw";
 
 type Named = Readonly<{ id: string; title: string }>;
@@ -197,9 +196,8 @@ function showDashboard(courses: Named[], focus: boolean): void {
 function showStudentHome(name: string, activity: DeckActivity[], hasCourses: boolean, focus: boolean): void {
   const page = el("section", "portal-page student-home");
   const heading = el("h1", "student-greeting");
-  const wave = el("img", "student-wave");
-  wave.src = wavingHand;
-  wave.alt = "";
+  const wave = el("span", "student-wave", "👋");
+  wave.setAttribute("aria-hidden", "true");
   heading.append("Salut " + name + " ", wave, el("br"), "On révise quoi aujourd’hui ?");
   page.append(heading);
 
@@ -239,7 +237,7 @@ function showStudentHome(name: string, activity: DeckActivity[], hasCourses: boo
     }
     const more = link("Voir toute ma progression", "#/progression", "button button-text student-more");
     more.append(icon("arrowRight"));
-    section.append(el("h2", "", "Ma progression récente"), list, more);
+    section.append(el("h2", "", "Progression récente"), list, more);
     page.append(section);
   }
   replace(page, focus);
@@ -416,7 +414,7 @@ function progressHome(studentId?: string): string {
 
 function showProgressCourses(report: { name: string; courses: Named[] }, studentId: string | undefined, focus: boolean): void {
   if (studentId) showBack("Mes élèves", "#/eleves");
-  const page = screen(studentId ? "Progression de " + report.name : "Ma progression");
+  const page = screen(studentId ? "Progression de " + report.name : "Ma progression", !studentId);
   const list = el("ul", "portal-list");
   for (const course of report.courses) {
     list.append(courseRow(course.title, reportLink(studentId, course.id)));

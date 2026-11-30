@@ -763,8 +763,9 @@ test("l’accueil retrouve la séance interrompue et le bilan du chapitre", asyn
   const heading = page.getByRole("heading", { level: 1 });
   await expect(heading).toContainText("Salut " + learnerName);
   await expect(heading).toContainText("On révise quoi aujourd’hui ?");
-  await expect(heading.locator("img")).toBeVisible();
-  expect(await heading.locator("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  await expect(heading.locator("span.student-wave")).toHaveText("👋");
+  await expect(heading.locator(".student-wave")).toBeVisible();
+  await expect(page.getByRole("heading", { name: "Progression récente", exact: true })).toBeVisible();
   const toggle = page.locator("aside #sidebar-toggle");
   const nav = page.locator("#student-nav");
   const before = await toggle.boundingBox();
@@ -779,4 +780,6 @@ test("l’accueil retrouve la séance interrompue et le bilan du chapitre", asyn
   await nav.getByRole("link", { name: "Accueil" }).click();
   await page.locator(".student-recent-row").first().click();
   await expect(page.locator("#progress-deck-balises")).toBeInViewport();
+  await nav.getByRole("link", { name: "Ma progression", exact: true }).click();
+  await expect(page.getByRole("heading", { name: "Ma progression", exact: true })).toHaveCSS("text-align", "center");
 });
