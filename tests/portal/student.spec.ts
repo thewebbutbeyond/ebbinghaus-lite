@@ -50,7 +50,8 @@ test("English sign-in opens only the assigned course", async ({ page }) => {
   await page.getByLabel("Password").fill(password);
   await page.getByRole("button", { name: "Sign in" }).click();
   await expect(page).toHaveURL(origin + "/portal/");
-  await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /On révise quoi/ })).toBeVisible();
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await expect(page.getByRole("link", { name: new RegExp(demoTitle) })).toBeVisible();
   await expect(page.getByText(otherTitle)).toHaveCount(0);
 });
@@ -64,9 +65,10 @@ test("the brand opens sign-in or the dashboard according to the current session"
   await signIn(page, 0);
   await page.goto(origin + "/access#login");
   await expect(page).toHaveURL(origin + "/portal/");
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await page.getByRole("link", { name: "Ouvrir — " + demoTitle }).click();
   await page.getByRole("link", { name: /^ebbinghaus lite/ }).click();
-  await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+  await expect(page.getByRole("heading", { name: /On révise quoi/ })).toBeVisible();
   await page.locator("#portal-account > summary").click();
   await page.getByRole("button", { name: "Se déconnecter" }).click();
   await expect(page).toHaveURL(origin + "/access#login");
@@ -101,7 +103,7 @@ test("student reviews a published deck and opens and downloads distinct multipag
   const importer = page.getByText("Importer un paquet", { exact: true });
   const dashboardHeading = page.getByRole("heading", { name: "Mes cours" });
   const courseHeading = page.getByRole("heading", { name: demoTitle });
-  const courseBack = page.getByRole("link", { name: "Mes cours", exact: true });
+  const courseBack = page.locator("#portal-back").filter({ hasText: "Mes cours" });
   const deckBack = page.getByRole("link", { name: "Retour au cours", exact: true });
   const courseLink = page.getByRole("link", { name: "Ouvrir — " + demoTitle });
   const deckLink = page.getByRole("link", { name: "Ouvrir — " + deckTitle });
@@ -111,6 +113,7 @@ test("student reviews a published deck and opens and downloads distinct multipag
   await expect(importer).toHaveCount(0);
   await expect(page.getByRole("button", { name: "Se déconnecter" })).toBeHidden();
   await signIn(page, 0);
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await expect(dashboardHeading).toHaveCSS("text-align", "center");
   await expect(brand).toHaveText("ebbinghaus lite");
   await expect(importer).toHaveCount(0);
@@ -129,6 +132,7 @@ test("student reviews a published deck and opens and downloads distinct multipag
   await expect(dashboardHeading).toBeVisible();
   await courseLink.click();
   await brand.click();
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await expect(dashboardHeading).toBeVisible();
   await courseLink.click();
   await expect(deckLink).toHaveText("");
@@ -208,6 +212,7 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
 
   await page.goto(origin + "/portal/");
   await signIn(page, 0);
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await page.getByRole("link", { name: "Ouvrir — " + demoTitle }).click();
   await page.getByRole("link", { name: "Ouvrir — " + deckTitle }).click();
   const privateUrl = page.url();
@@ -236,10 +241,6 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await expect(logout).toHaveAttribute("title", "Se déconnecter");
   await expect(logout.locator("svg")).toHaveCSS("stroke", "oklch(0.58 0.2 25)");
   await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Mes cours", exact: true })).toBeFocused();
-  await page.keyboard.press("Tab");
-  await expect(page.getByRole("link", { name: "Ma progression" })).toBeFocused();
-  await page.keyboard.press("Tab");
   await expect(logout).toBeFocused();
   await expect(logout).toHaveCSS("outline-style", "solid");
   await page.keyboard.press("Enter");
@@ -254,7 +255,7 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await expect(page.getByRole("heading", { name: "Se connecter" })).toBeVisible();
   await signIn(page, 1);
   await expect(page.getByRole("heading", { name: "Ressource indisponible" })).toBeVisible();
-  await page.getByRole("link", { name: "Mes cours", exact: true }).click();
+  await page.locator("#student-nav").getByRole("link", { name: "Mes cours", exact: true }).click();
   await page.getByRole("link", { name: "Ouvrir — " + otherTitle }).click();
   await expect(page.getByText("Aucune ressource publiée pour ce cours.")).toBeVisible();
   await expect(page.getByRole("heading", { name: "Flashcards" })).toHaveCount(0);
@@ -281,13 +282,15 @@ test("le bouton Compte réunit le nom et l’icône dans un rectangle arrondi", 
   await expect(button).toHaveCSS("border-radius", "6px");
   await name.click();
   await expect(menu).toBeVisible();
-  const title = page.getByRole("heading", { name: "Mes cours" });
+  const title = page.getByRole("heading", { name: /On révise quoi/ });
   const outside = { position: { x: 4, y: 4 } };
   if (isMobile) await title.tap(outside);
   else await title.click(outside);
   await expect(menu).toBeHidden();
   await glyph.click();
-  await menu.getByRole("link", { name: "Ma progression" }).click();
+  await expect(menu.getByRole("button", { name: "Se déconnecter" })).toBeVisible();
+  await glyph.click();
+  await page.locator("#student-nav").getByRole("link", { name: "Ma progression" }).click();
   await expect(page.getByRole("heading", { name: "Ma progression" })).toBeVisible();
 });
 
@@ -339,7 +342,7 @@ for (const reducedMotion of ["no-preference", "reduce"] as const) {
     await expect(image).toHaveCount(0);
     await expect(status).toBeEmpty();
     await signIn(page, 0);
-    await expect(page.getByRole("heading", { name: "Mes cours" })).toBeVisible();
+    await expect(page.getByRole("heading", { name: /On révise quoi/ })).toBeVisible();
 
     const resumeLogout = await holdSession("DELETE");
     try {

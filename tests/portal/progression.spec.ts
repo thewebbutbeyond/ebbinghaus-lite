@@ -78,11 +78,11 @@ async function signIn(page: Page, user: Credentials, path = "/portal/") {
 }
 
 async function report(page: Page, label: string) {
-  await page.locator("#portal-account > summary").click();
   if (label === "Ma progression") {
     await page.getByRole("link", { name: label, exact: true }).click();
     await expect(page.locator("#portal-back")).toBeHidden();
   } else {
+    await page.locator("#portal-account > summary").click();
     await page.getByRole("link", { name: "Mes élèves" }).click();
     await expect(page.getByText(learnerFullName, { exact: true })).toBeVisible();
     await page.getByRole("link", { name: "Ouvrir — " + learnerFullName, exact: true }).click();
@@ -384,11 +384,11 @@ test("le professeur consulte le catalogue entier et les cartes, l’élève retr
     await signIn(learner, student);
     await expect(learner.locator("#portal-account-name")).toHaveText("Lina-Marie D. P.");
     await expect(learner.locator("#portal-account > summary")).toHaveAccessibleName("Compte de Lina-Marie D. P.");
+    await learner.locator("#student-nav a[href='#/cours']").click();
     await expect(learner.getByRole("link", { name: "Ouvrir — " + demoTitle })).toBeVisible();
     await expect(learner.getByText("Cours non attribué")).toHaveCount(0);
     await report(learner, "Ma progression");
-    await learner.locator("#portal-account > summary").click();
-    await learner.getByRole("navigation", { name: "Compte" }).getByRole("link", { name: "Mes cours" }).click();
+    await learner.getByRole("navigation", { name: "Navigation principale" }).getByRole("link", { name: "Mes cours" }).click();
     await expect(learner.getByRole("heading", { name: "Mes cours" })).toBeVisible();
   } finally {
     await pupil.close();
@@ -753,4 +753,30 @@ test("le premier résultat de maîtrise présente le score horodaté dans le bil
   } finally {
     await context.close();
   }
+});
+
+test("l’accueil retrouve la séance interrompue et le bilan du chapitre", async ({ page }) => {
+  await signIn(page, student, deckPath);
+  await command(page, "ordered", 0);
+  await command(page, "known", 1);
+  await page.goto(origin + "/portal/");
+  const heading = page.getByRole("heading", { level: 1 });
+  await expect(heading).toContainText("Salut " + learnerName);
+  await expect(heading).toContainText("On révise quoi aujourd’hui ?");
+  await expect(heading.locator("img")).toBeVisible();
+  expect(await heading.locator("img").evaluate(image => (image as HTMLImageElement).naturalWidth)).toBeGreaterThan(0);
+  const toggle = page.locator("aside #sidebar-toggle");
+  const nav = page.locator("#student-nav");
+  const before = await toggle.boundingBox();
+  await toggle.click();
+  expect(await toggle.boundingBox()).toEqual(before);
+  if (await toggle.getAttribute("aria-expanded") === "true") await toggle.click();
+  await expect(nav.getByRole("link", { name: "Mes cours" })).toBeVisible();
+  await expect(nav.locator("a span").first()).toBeHidden();
+  await expect(page.getByText("1 carte restante", { exact: true })).toBeVisible();
+  await page.getByRole("link", { name: "Reprendre", exact: true }).click();
+  await expect(page.locator(".question-text")).toHaveText(secondQuestion);
+  await nav.getByRole("link", { name: "Accueil" }).click();
+  await page.locator(".student-recent-row").first().click();
+  await expect(page.locator("#progress-deck-balises")).toBeInViewport();
 });

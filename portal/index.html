@@ -31,6 +31,16 @@
           </nav>
         </details>
       </header>
+      <aside class="student-sidebar" id="student-sidebar" hidden>
+        <div class="student-sidebar-inner">
+          <button type="button" id="sidebar-toggle" aria-controls="student-nav" aria-expanded="true" aria-label="Replier le menu" title="Replier le menu"></button>
+          <nav id="student-nav" aria-label="Navigation principale">
+            <a href="#/" title="Accueil" aria-label="Accueil"><span>Accueil</span></a>
+            <a href="#/cours" title="Mes cours" aria-label="Mes cours"><span>Mes cours</span></a>
+            <a href="#/progression" title="Ma progression" aria-label="Ma progression"><span>Ma progression</span></a>
+          </nav>
+        </div>
+      </aside>
       <main id="portal-main" tabindex="-1">
         <a class="button button-text portal-back" id="portal-back" hidden><span></span></a>
         <div id="portal-notice" class="notice" role="status" aria-live="polite"></div>

@@ -4,7 +4,7 @@ import { createServer, type IncomingMessage, type Server, type ServerResponse } 
 import { join } from "node:path";
 import { idPattern, inside, loadLibrary, verifyPassword } from "./library.ts";
 import { isRecord } from "../src/import.ts";
-import type { ProgressReport, ReviewAction } from "../src/progression.ts";
+import type { DeckActivity, ProgressReport, ReviewAction } from "../src/progression.ts";
 import { openProgress } from "./progression.ts";
 
 const cookieName = "ebbinghaus_portal";
@@ -320,6 +320,18 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
     const assigned = library.assignments.get(session.accountId);
     if (path === "/api/courses" && method === "GET") {
       const courses = [...library.courses.values()].filter((course) => teacher || assigned?.has(course.summary.id));
+      if (url.searchParams.get("view") === "home" && !teacher && !students?.size) {
+        const activity: DeckActivity[] = [];
+        for (const course of courses) {
+          for (const deck of course.decks.values()) {
+            const stats = progress.activity(session.accountId, course.summary.id, deck);
+            if (stats) activity.push({ courseId: course.summary.id, courseTitle: course.summary.title,
+              deckId: deck.id, title: deck.title, ...stats });
+          }
+        }
+        activity.sort((a, b) => b.updatedAt - a.updatedAt);
+        return json(response, 200, { activity, hasCourses: courses.length > 0 });
+      }
       json(response, 200, { courses: courses.map(({ summary: { id, title } }) => ({ id, title })) });
       return;
     }

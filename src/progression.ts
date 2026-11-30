@@ -20,6 +20,11 @@ export type ReviewProgress = {
   summary: ProgressSummary;
 };
 
+export type DeckActivity = {
+  courseId: string; courseTitle: string; deckId: string; title: string;
+  remaining: number; toReview: number; mastered: number; total: number; updatedAt: number;
+};
+
 export type ConceptSummary = {
   id: string;
   title: string;

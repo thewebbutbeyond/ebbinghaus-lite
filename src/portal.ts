@@ -3,18 +3,19 @@ import { coursePage, courseRow } from "./course-page.ts";
 import { icon } from "./icons.ts";
 import { validateDeck, type Card } from "./import.ts";
 import { action, countLabel, el, renderCard, renderReview, revealedCard } from "./review-view.ts";
-import type { ProgressReport, ProgressSummary, ReviewAction, ReviewProgress } from "./progression.ts";
+import type { DeckActivity, ProgressReport, ProgressSummary, ReviewAction, ReviewProgress } from "./progression.ts";
 import { contactUrl, renderAccess } from "./access.ts";
 import { catalog } from "./lite-catalog.ts";
 import { simulationViews } from "./simulation-views.ts";
+import wavingHand from "./waving-hand.svg?inline";
 import waitSvg from "./portal-wait.svg?raw";
 
 type Named = Readonly<{ id: string; title: string }>;
 type Paper = Named & { subject?: { id: string }; correction?: { id: string } };
 type Course = Named & { decks: Named[]; sheets: Named[]; papers: Paper[] };
-type Profile = { accountLabel: string; teacher: boolean; students: { id: string; name: string }[] };
+type Profile = { displayName: string; accountLabel: string; teacher: boolean; students: { id: string; name: string }[] };
 type TrackedDeck = { name: string; cards: readonly Card[]; progress: ReviewProgress; url: string };
-type Route = { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; studentId?: string; courseId?: string; deckId?: string } | { kind: "course"; courseId: string } |
+type Route = { kind: "courses" } | { kind: "students" } | { kind: "dashboard" } | { kind: "progress"; studentId?: string; courseId?: string; deckId?: string } | { kind: "course"; courseId: string } |
   { kind: "deck"; courseId: string; deckId: string } |
   { kind: "simulation"; courseId: string; simulationId: string } | { kind: "missing" };
 
@@ -28,6 +29,32 @@ const logout = document.querySelector<HTMLButtonElement>("#portal-logout")!;
 const account = document.querySelector<HTMLDetailsElement>("#portal-account")!;
 const accountName = document.querySelector<HTMLElement>("#portal-account-name")!;
 const progressLinks = document.querySelector<HTMLElement>("#portal-progress-links")!;
+const sidebar = document.querySelector<HTMLElement>("#student-sidebar")!;
+const sidebarToggle = document.querySelector<HTMLButtonElement>("#sidebar-toggle")!;
+const navLinks = [...sidebar.querySelectorAll<HTMLAnchorElement>("nav a")];
+const narrow = matchMedia("(max-width: 700px)");
+function setCompact(compact: boolean) {
+  sidebar.classList.toggle("compact", compact);
+  sidebarToggle.setAttribute("aria-expanded", String(!compact));
+  sidebarToggle.title = compact ? "Déployer le menu" : "Replier le menu";
+  sidebarToggle.setAttribute("aria-label", sidebarToggle.title);
+}
+sidebarToggle.append(icon("panel"));
+navLinks[0]!.prepend(icon("home"));
+navLinks[1]!.prepend(icon("book"));
+navLinks[2]!.prepend(icon("chart"));
+setCompact(narrow.matches);
+narrow.addEventListener("change", () => setCompact(narrow.matches));
+sidebarToggle.addEventListener("click", () => setCompact(sidebarToggle.getAttribute("aria-expanded") === "true"));
+sidebar.addEventListener("click", event => {
+  if (narrow.matches && event.target instanceof Element && event.target.closest("a")) setCompact(true);
+});
+document.addEventListener("keydown", event => {
+  if (event.key === "Escape" && narrow.matches && !sidebar.hidden && !sidebar.classList.contains("compact")) {
+    setCompact(true);
+    sidebarToggle.focus();
+  }
+});
 const catalogCourses = catalog.flatMap(institution => institution.departments.flatMap(department => department.courses));
 const sessionDate = new Intl.DateTimeFormat("fr-BE", { dateStyle: "medium" });
 const sessionTime = new Intl.DateTimeFormat("fr-BE", { hour: "2-digit", minute: "2-digit", hourCycle: "h23" });
@@ -39,8 +66,9 @@ let authenticated = false;
 let signingOut = false;
 
 function currentRoute(): Route {
-  const path = location.hash.slice(1);
+  const path = location.hash.slice(1).split("?")[0];
   if (!path || path === "/") return { kind: "dashboard" };
+  if (path === "/cours") return { kind: "courses" };
   if (path === "/eleves") return { kind: "students" };
   const progress = /^\/progression(?:\/([A-Za-z0-9_-]+))?(?:\/cours\/([A-Za-z0-9_-]+)(?:\/a-revoir\/([A-Za-z0-9_-]+))?)?$/.exec(path);
   if (progress) return { kind: "progress", studentId: progress[1], courseId: progress[2], deckId: progress[3] };
@@ -103,6 +131,7 @@ function setAuthenticated(value: boolean): void {
   if (!value) {
     accountName.textContent = "";
     progressLinks.replaceChildren();
+    sidebar.hidden = true;
   }
   brand.href = value ? "/portal/" : loginUrl();
 }
@@ -137,7 +166,7 @@ function goToLogin(returnHash = ""): void {
 
 function dashboardUrl(): string {
   const returnHash: unknown = history.state?.returnHash;
-  return "/portal/" + (typeof returnHash === "string" && /^#\/(cours\/|eleves$|progression(?:\/|$))/.test(returnHash) ? returnHash : "");
+  return "/portal/" + (typeof returnHash === "string" && /^#\/(cours(?:\/|$)|eleves$|progression(?:\/|$))/.test(returnHash) ? returnHash : "");
 }
 
 function showAccess(focus: boolean): void {
@@ -161,6 +190,57 @@ function showDashboard(courses: Named[], focus: boolean): void {
       list.append(courseRow(course.title, courseLink(course.id)));
     }
     page.append(list);
+  }
+  replace(page, focus);
+}
+
+function showStudentHome(name: string, activity: DeckActivity[], hasCourses: boolean, focus: boolean): void {
+  const page = el("section", "portal-page student-home");
+  const heading = el("h1", "student-greeting");
+  const wave = el("img", "student-wave");
+  wave.src = wavingHand;
+  wave.alt = "";
+  heading.append("Salut " + name + " ", wave, el("br"), "On révise quoi aujourd’hui ?");
+  page.append(heading);
+
+  const feature = activity.find(deck => deck.remaining > 0) ?? activity.find(deck => deck.toReview > 0);
+  if (feature) {
+    const active = feature.remaining > 0;
+    const section = el("section", "student-home-section");
+    const box = el("div", "panel student-resume");
+    const info = el("div");
+    const count = active ? feature.remaining : feature.toReview;
+    const detail = countLabel(count) + (active ? (count === 1 ? " restante" : " restantes") : " à revoir");
+    info.append(el("p", "student-caption", feature.courseTitle), el("h3", "", feature.title), el("p", "", detail));
+    const resume = link(active ? "Reprendre" : "Réviser", courseLink(feature.courseId) + "/paquet/" + encodeURIComponent(feature.deckId), "button button-primary");
+    resume.append(icon("arrowRight"));
+    box.append(info, resume);
+    section.append(el("h2", "", active ? "Séance en cours" : "Cartes à revoir"), box);
+    page.append(section);
+  } else if (!activity.length) {
+    const box = el("section", "panel student-empty");
+    box.append(el("p", "", hasCourses ? "Choisis un cours pour commencer ta première séance." : "Aucun cours ne t’a encore été attribué."));
+    if (hasCourses) box.append(link("Choisir un cours", "#/cours", "button button-primary"));
+    page.append(box);
+  }
+
+  if (activity.length) {
+    const section = el("section", "student-home-section");
+    const list = el("ul", "panel student-recent");
+    for (const deck of activity.slice(0, 3)) {
+      const item = el("li");
+      const row = link("", reportLink(undefined, deck.courseId) + "?paquet=" + encodeURIComponent(deck.deckId), "student-recent-row");
+      const info = el("span");
+      const score = countLabel(deck.mastered) + (deck.mastered !== 1 ? " maîtrisées" : " maîtrisée") + " sur " + deck.total;
+      info.append(el("strong", "", deck.title), el("small", "student-caption", deck.courseTitle + " · " + score));
+      row.append(info, icon("chevronRight"));
+      item.append(row);
+      list.append(item);
+    }
+    const more = link("Voir toute ma progression", "#/progression", "button button-text student-more");
+    more.append(icon("arrowRight"));
+    section.append(el("h2", "", "Ma progression récente"), list, more);
+    page.append(section);
   }
   replace(page, focus);
 }
@@ -192,7 +272,7 @@ function documentRow(courseId: string, id: string, label: string): HTMLElement {
 }
 
 function showCourse(course: Course, focus: boolean): void {
-  showBack("Mes cours", "#/");
+  showBack("Mes cours", "#/cours");
   const reference = catalogCourses.find(entry => entry.id === course.id);
   const documentHref = (id: string) => courseApi(course.id) + "/documents/" + encodeURIComponent(id);
   const page = reference ? coursePage({
@@ -298,14 +378,24 @@ function progressDetails(summary: ProgressSummary, reviewLink?: HTMLAnchorElemen
   return details;
 }
 
-function updateAccount(profile: Profile): void {
+function updateAccount(profile: Profile, route: Route): void {
   accountName.textContent = profile.accountLabel;
-  const courses = link("Mes cours", "#/", "button button-text");
-  courses.prepend(icon("book"));
   const teacherMenu = profile.teacher || profile.students.length > 0;
-  const progress = teacherMenu ? link("Mes élèves", "#/eleves", "button button-text")
-    : link("Ma progression", "#/progression", "button button-text");
-  progress.prepend(icon(teacherMenu ? "students" : "chart"));
+  sidebar.hidden = teacherMenu;
+  if (!teacherMenu) {
+    progressLinks.replaceChildren();
+    const active = route.kind === "dashboard" ? "#/" : route.kind === "progress" ? "#/progression"
+      : ["courses", "course", "deck", "simulation"].includes(route.kind) ? "#/cours" : "";
+    for (const a of navLinks) {
+      if (a.hash === active) a.setAttribute("aria-current", "page");
+      else a.removeAttribute("aria-current");
+    }
+    return;
+  }
+  const courses = link("Mes cours", "#/cours", "button button-text");
+  courses.prepend(icon("book"));
+  const progress = link("Mes élèves", "#/eleves", "button button-text");
+  progress.prepend(icon("students"));
   progressLinks.replaceChildren(courses, progress);
 }
 
@@ -443,6 +533,7 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
   const overviewTitles = new Set(reference?.decks.filter(entry => entry.scope === "course").map(entry => entry.title));
   for (const deck of course.decks) {
     const item = el("li", "panel portal-item");
+    item.id = "progress-deck-" + deck.id;
     item.append(el("h2", "", deck.title));
     if (deck.summary) {
       const href = reportLink(studentId, course.id) + "/a-revoir/" + encodeURIComponent(deck.id);
@@ -495,6 +586,8 @@ function showProgress(report: ProgressReport, studentId: string | undefined, foc
     page.append(block);
   }
   replace(page, focus);
+  const selected = new URLSearchParams(location.hash.split("?")[1]).get("paquet");
+  if (selected) document.getElementById("progress-deck-" + selected)?.scrollIntoView({ block: "center" });
 }
 
 function showDeck(focus?: string): void {
@@ -535,7 +628,7 @@ function showDeckChanged(): void {
 }
 
 function showUnavailable(focus: boolean): void {
-  showBack("Mes cours", "#/");
+  showBack("Mes cours", "#/cours");
   replace(screen("Ressource indisponible"), focus);
 }
 
@@ -549,7 +642,7 @@ async function openRoute(focus = false): Promise<void> {
     return;
   }
   const route = currentRoute();
-  const url = access ? "/api/session" : route.kind === "dashboard" ? "/api/courses"
+  const url = access ? "/api/session" : route.kind === "dashboard" ? "/api/courses?view=home" : route.kind === "courses" ? "/api/courses"
     : route.kind === "course" || route.kind === "simulation" ? courseApi(route.courseId)
     : route.kind === "deck" ? courseApi(route.courseId) + "/progress/" + encodeURIComponent(route.deckId)
     : route.kind === "progress" ? "/api/progress" + (route.studentId ? "/" + encodeURIComponent(route.studentId) : "")
@@ -576,7 +669,7 @@ async function openRoute(focus = false): Promise<void> {
     const profile: Profile = await profileResponse.json();
     if (signal.aborted) return;
     setAuthenticated(true);
-    updateAccount(profile);
+    updateAccount(profile, route);
     if (route.kind === "students") {
       if (profile.teacher || profile.students.length) showStudents(profile, focus);
       else showUnavailable(focus);
@@ -601,7 +694,11 @@ async function openRoute(focus = false): Promise<void> {
     if (!response.ok) throw new Error("Request failed");
     const value: unknown = await response.json();
     if (signal.aborted) return;
-    if (route.kind === "dashboard") showDashboard((value as { courses: Named[] }).courses, focus);
+    if (route.kind === "dashboard" && !profile.teacher && !profile.students.length) {
+      const home = value as { activity: DeckActivity[]; hasCourses: boolean };
+      showStudentHome(profile.displayName, home.activity, home.hasCourses, focus);
+    }
+    else if (route.kind === "courses" || route.kind === "dashboard") showDashboard((value as { courses: Named[] }).courses, focus);
     else if (route.kind === "progress") {
       if (route.deckId) showCardsToReview(value as { title: string; cards: Card[] }, focus);
       else if (route.courseId) showProgress(value as ProgressReport, route.studentId, focus);

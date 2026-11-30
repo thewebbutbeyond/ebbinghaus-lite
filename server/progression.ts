@@ -8,6 +8,7 @@ import type { CourseConcepts, Deck } from "./library.ts";
 type Rating = "known" | "again";
 
 type State = {
+  updatedAt?: number;
   queue: readonly number[];
   ratings: (Rating | null)[];
   ratingsAt?: Record<number, number>;
@@ -176,6 +177,18 @@ export function openProgress(dataDir: string) {
       const record = load(account, course, deck);
       return record && summarize(deck, record.state);
     },
+    activity(account: string, course: string, deck: Deck) {
+      const record = load(account, course, deck);
+      if (!record?.revision) return null;
+      const { state } = record;
+      return {
+        remaining: state.queue.length,
+        toReview: state.ratings.filter(rating => rating === "again").length,
+        mastered: countMastered(state), total: deck.cards.length,
+        updatedAt: state.updatedAt ?? Object.values(state.ratingsAt ?? {}).reduce(
+          (latest, date) => Math.max(latest, date), state.lastSession?.completedAt ?? 0),
+      };
+    },
     cardsToReview(account: string, course: string, deck: Deck) {
       const record = load(account, course, deck);
       return record && deck.cards.filter((_, index) => record.state.ratings[index] === "again")
@@ -212,6 +225,7 @@ export function openProgress(dataDir: string) {
       if (command.revision !== revision || !advance(deck, state, command.action)) {
         return { progress: snapshot(deck, state, revision), conflict: true };
       }
+      state.updatedAt = Date.now();
       const result = write.run(account, course, deck.id, deck.fingerprint, revision + 1, JSON.stringify(state));
       if (!result.changes) {
         const latest = load(account, course, deck);

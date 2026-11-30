@@ -364,3 +364,85 @@
 .portal-login .access-note a:is(:hover, :focus) {
   text-decoration: underline;
 }
+
+/* The student rail starts below the shared header. Its icon column has a fixed width. */
+.page:has(.student-sidebar:not([hidden])) {
+  --rail-icons: 62px;
+  --rail-width: 190px;
+  display: grid;
+  grid-template-columns: var(--rail-width) minmax(0, 1fr);
+  grid-template-rows: auto 1fr;
+  align-items: start;
+  max-width: none;
+  padding: 0;
+}
+.page:has(.student-sidebar.compact) { --rail-width: var(--rail-icons); }
+.page:has(.student-sidebar:not([hidden])) > header {
+  grid-column: 1 / -1;
+  min-height: 68px;
+  padding: 0 clamp(12px, 3vw, 40px);
+  border-bottom: 1px solid var(--border);
+}
+.page:has(.student-sidebar:not([hidden])) > main {
+  grid-column: 2;
+  grid-row: 2;
+  min-width: 0;
+  max-width: 740px;
+  padding: 28px clamp(14px, 4vw, 32px) 44px;
+}
+.student-sidebar {
+  grid-area: 2 / 1;
+  width: var(--rail-width);
+  align-self: stretch;
+  z-index: 1;
+  background: var(--background);
+  border-inline-end: 1px solid var(--border);
+}
+.student-sidebar-inner { position: sticky; top: 0; padding: 8px; }
+.student-sidebar nav { display: grid; gap: 3px; }
+.student-sidebar a, #sidebar-toggle {
+  display: grid;
+  grid-template-columns: 44px auto;
+  align-items: center;
+  min-height: 44px;
+  padding: 0;
+  border: 0;
+  border-radius: 6px;
+  text-align: start;
+  color: var(--muted-foreground);
+  background: transparent;
+  text-decoration: none;
+  font-size: .9rem;
+  font-weight: 500;
+  white-space: nowrap;
+}
+.student-sidebar .icon { justify-self: center; width: 19px; height: 19px; }
+.student-sidebar a span { padding-inline-start: 6px; }
+.student-sidebar.compact a span { display: none; }
+#sidebar-toggle { width: 44px; margin-bottom: 8px; }
+#sidebar-toggle[aria-expanded="false"] path:last-child { transform: translateX(29px) scaleX(-1); }
+.student-sidebar a:hover, #sidebar-toggle:hover { background: var(--accent); }
+.student-sidebar [aria-current="page"] { background: var(--secondary); color: var(--foreground); font-weight: 600; }
+.student-home .student-greeting {
+  margin: 0 0 clamp(22px, 3vw, 32px); text-align: center;
+  font-size: clamp(1.38rem, 3vw, 1.9rem); line-height: 1.2; letter-spacing: -.035em;
+}
+.student-wave { width: 1em; height: 1em; vertical-align: -.1em; }
+.student-home-section + .student-home-section { margin-top: 24px; }
+.student-home-section > h2 { font-size: 1.125rem; margin-bottom: 8px; }
+.student-resume, .student-empty { display: flex; align-items: center; justify-content: space-between; gap: 16px; padding: 18px 20px; }
+.student-resume h3 { font-size: 1.08rem; margin: 3px 0; }
+.student-caption { display: block; color: var(--muted-foreground); font-size: .85rem; }
+.student-recent { margin: 0; padding: 0; list-style: none; }
+.student-recent li + li { border-top: 1px solid var(--border); }
+.student-recent-row { display: flex; align-items: center; justify-content: space-between; gap: 12px; padding: 11px 16px; color: inherit; }
+.student-recent-row:hover { background: var(--accent); }
+.student-recent-row strong { font-size: .94rem; }
+.student-more { display: flex; width: fit-content; margin-inline-start: auto; }
+@media (max-width: 700px) {
+  .page:has(.student-sidebar:not([hidden])) { --rail-icons: 54px; --rail-width: var(--rail-icons); }
+  .student-sidebar-inner { padding: 6px 4px; }
+  .student-sidebar:not(.compact) { width: 188px; box-shadow: 6px 6px 16px #0002; }
+  .student-home .student-greeting { font-size: clamp(1rem, calc(8vw - .55rem), 1.38rem); }
+  .student-resume, .student-empty { align-items: flex-start; flex-direction: column; }
+}
