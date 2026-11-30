@@ -60,6 +60,19 @@ export function renderReview(
   return section;
 }
 
+export function revealedCard(card: Card): HTMLElement {
+  const panel = el("div", "flashcard answer-card");
+  panel.append(el("p", "eyebrow", "QUESTION"), el("p", "card-text answer-question", card.question));
+  const answer = el("div", "answer-section");
+  answer.id = "revealed-answer";
+  answer.tabIndex = -1;
+  answer.setAttribute("role", "region");
+  answer.setAttribute("aria-label", "Réponse");
+  answer.append(el("p", "eyebrow", "RÉPONSE"), el("p", "card-text answer-text", card.answer));
+  panel.append(answer);
+  return panel;
+}
+
 export function renderCard(
   name: string, kind: "question" | "answer", card: Card, remaining: number, canUndo: boolean,
   mode: "standalone" | "portal" | "tracked",
@@ -79,15 +92,7 @@ export function renderCard(
     section.append(cardButton);
   } else {
     section.append(el("h1", "sr-only", "Ta réponse"));
-    const panel = el("div", "flashcard answer-card");
-    panel.append(el("p", "eyebrow", "QUESTION"), el("p", "card-text answer-question", card.question));
-    const answer = el("div", "answer-section");
-    answer.id = "revealed-answer";
-    answer.tabIndex = -1;
-    answer.setAttribute("role", "region");
-    answer.setAttribute("aria-label", "Réponse");
-    answer.append(el("p", "eyebrow", "RÉPONSE"), el("p", "card-text answer-text", card.answer));
-    panel.append(answer);
+    const panel = revealedCard(card);
     const buttons = el("div", "rating-actions");
     buttons.setAttribute("aria-label", "Évaluer ta réponse");
     buttons.append(action("J’ai trouvé", "known", "button-success"), action("À revoir", "again", "button-danger"));

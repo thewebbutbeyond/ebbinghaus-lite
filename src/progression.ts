@@ -38,7 +38,7 @@ export type ProgressReport = {
   name: string;
   courses: {
     id: string; title: string;
-    decks: { title: string; summary: ProgressSummary | null }[];
+    decks: { id: string; title: string; summary: ProgressSummary | null }[];
     conceptChapters?: ConceptChapterSummary[];
   }[];
 };

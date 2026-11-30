@@ -147,6 +147,42 @@
   padding: 1rem;
 }
 
+.portal-difficulty-row,
+.portal-reader-nav {
+  display: flex;
+  align-items: center;
+  gap: 0.75rem;
+}
+
+.portal-difficulty-row .button {
+  flex: none;
+  min-height: 44px;
+  padding: 0.5rem 0.75rem;
+  font-size: 0.875rem;
+}
+
+.portal-reader-nav {
+  justify-content: center;
+}
+
+.portal-page .answer-card .card-text {
+  margin-block-start: 14px;
+}
+
+.portal-reader-nav button:disabled {
+  cursor: default;
+}
+
+.portal-reader-nav button {
+  min-width: 44px;
+  min-height: 44px;
+}
+
+@media (max-width: 600px) {
+  .portal-difficulty-row { justify-content: space-between; }
+  .portal-difficulty-row .button { font-size: 0.8125rem; }
+}
+
 .portal-progress-heading {
   display: flex;
   align-items: flex-start;

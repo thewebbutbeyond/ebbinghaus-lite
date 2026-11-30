@@ -294,6 +294,15 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
       }
       const selected = url.searchParams.get("course");
       if (selected !== null && !assigned.has(selected)) return status(response, 404);
+      const requestedDeck = url.searchParams.get("deck");
+      if (requestedDeck !== null) {
+        if (!selected) return status(response, 404);
+        const deck = library.courses.get(selected)!.decks.get(requestedDeck);
+        if (!deck) return status(response, 404);
+        const cards = progress.cardsToReview(target, selected, deck);
+        if (!cards) return json(response, 409, { error: "deck-changed" });
+        return json(response, 200, { title: deck.title, cards });
+      }
       const report: ProgressReport = { name, courses: [] };
       for (const courseId of selected === null ? assigned : [selected]) {
         const course = library.courses.get(courseId)!;
@@ -302,7 +311,7 @@ export async function createPortalServer({ dataDir, distDir, publicOrigin }: {
           id: courseId, title: course.summary.title,
           conceptChapters: course.concepts && progress.conceptChapters(target, courseId, course.concepts),
           decks: [...course.decks.values()].map(deck => ({
-            title: deck.title, summary: progress.summary(target, courseId, deck),
+            id: deck.id, title: deck.title, summary: progress.summary(target, courseId, deck),
           })),
         });
       }

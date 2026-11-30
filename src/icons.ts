@@ -10,6 +10,7 @@ const paths = {
     "M6 18a4 4 0 0 1-2-7.464",
     "M6.003 5.125a4 4 0 0 0-2.526 5.77",
   ],
+  search: ["M21 21l-4.34-4.34", "M19 11a8 8 0 1 1-16 0 8 8 0 0 1 16 0"],
   arrowLeft: ["m12 19-7-7 7-7", "M19 12H5"],
   arrowRight: ["m12 5 7 7-7 7", "M5 12h14"],
   // Simple playback and attack symbols drawn for Lite, using the shared SVG style.

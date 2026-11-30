@@ -176,6 +176,11 @@ export function openProgress(dataDir: string) {
       const record = load(account, course, deck);
       return record && summarize(deck, record.state);
     },
+    cardsToReview(account: string, course: string, deck: Deck) {
+      const record = load(account, course, deck);
+      return record && deck.cards.filter((_, index) => record.state.ratings[index] === "again")
+        .map(({ question, answer }) => ({ question, answer }));
+    },
     conceptChapters(account: string, course: string, { overview, chapters }: CourseConcepts): ConceptChapterSummary[] {
       const overall = load(account, course, overview)?.state;
       return chapters.map(({ deck, groups }) => {
