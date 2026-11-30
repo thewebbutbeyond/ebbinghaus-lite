@@ -40,7 +40,7 @@ h2 { font-size: 1.3rem; }
 .page { max-width: 1120px; min-height: 100svh; margin: 0 auto; padding: 0 40px; display: flex; flex-direction: column; }
 .header { min-height: 96px; display: flex; align-items: center; justify-content: space-between; gap: 20px; }
 .brand { display: inline-flex; align-items: center; gap: 8px; border: 0; padding: 8px 0; background: transparent; color: var(--foreground); border-radius: 6px; }
-.brand-mark { display: grid; place-items: center; flex-shrink: 0; width: 32px; height: 32px; border-radius: 6px; border: 1px solid var(--border); background: white; color: black; box-shadow: 0 1px 2px #0000000d; }
+.brand-mark { display: grid; place-items: center; flex-shrink: 0; width: var(--brand-mark-size, 32px); height: var(--brand-mark-size, 32px); border-radius: 6px; border: 1px solid var(--border); background: white; color: black; box-shadow: 0 1px 2px #0000000d; }
 .brand-name { font-weight: 600; font-size: 15px; letter-spacing: -.025em; line-height: 1.25; }
 .icon { width: 16px; height: 16px; flex-shrink: 0; }
 main { width: 100%; max-width: 704px; margin: auto; padding: 40px 0 96px; }

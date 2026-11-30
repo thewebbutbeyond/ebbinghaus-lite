@@ -846,7 +846,7 @@ logout.addEventListener("click", async () => {
 
 document.querySelector("#portal-brand-icon")!.append(icon("brain"));
 back.prepend(icon("arrowLeft"));
-account.querySelector("summary")!.append(icon("user"));
+document.querySelector("#portal-account-icon")!.append(icon("user"));
 logout.prepend(icon("logout"));
 document.querySelector("#portal-skip")!.addEventListener("click", (event) => {
   event.preventDefault();

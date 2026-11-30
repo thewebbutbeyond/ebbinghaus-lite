@@ -263,7 +263,7 @@ test("standalone keeps its snapshot, private refresh hides the answer, and sign-
   await expect(page.getByRole("heading", { name: "local.json" })).toBeVisible();
 });
 
-test("le bouton Compte réunit le nom et l’icône dans un rectangle arrondi", async ({ page, isMobile }) => {
+test("l’en-tête aligne le logo sur la navigation et le profil reprend son carré", async ({ page, isMobile }) => {
   await page.goto(origin + "/portal/");
   await signIn(page, 0);
   const button = page.locator("#portal-account > summary");
@@ -275,11 +275,32 @@ test("le bouton Compte réunit le nom et l’icône dans un rectangle arrondi", 
   const nameBox = await name.boundingBox();
   const glyphBox = await glyph.boundingBox();
   expect(bounds!.width).toBeGreaterThan(44);
-  expect(nameBox!.x).toBeGreaterThan(bounds!.x);
+  expect(nameBox!.x).toBeCloseTo(bounds!.x, 0);
   expect(nameBox!.x + nameBox!.width).toBeLessThan(glyphBox!.x);
   expect(glyphBox!.x + glyphBox!.width).toBeLessThan(bounds!.x + bounds!.width);
   expect(bounds?.height).toBe(44);
-  await expect(button).toHaveCSS("border-radius", "6px");
+  await expect(button).toHaveCSS("border-top-width", "0px");
+  for (const id of ["portal-brand-icon", "portal-account-icon"]) {
+    const square = page.locator("#" + id);
+    await expect(square).toHaveCSS("width", "32px");
+    await expect(square).toHaveCSS("height", "32px");
+    await expect(square.locator("svg")).toHaveCSS("width", "16px");
+    await expect(square.locator("svg")).toHaveCSS("height", "16px");
+  }
+  const toggle = page.locator("#sidebar-toggle");
+  for (let i = 0; i < 2; i++) {
+    const logo = (await page.locator("#portal-brand-icon").boundingBox())!;
+    const portrait = (await page.locator("#portal-account-icon").boundingBox())!;
+    expect(logo.y).toBeCloseTo(portrait.y, 0);
+    expect(logo.x).toBeCloseTo(page.viewportSize()!.width - portrait.x - portrait.width, 0);
+    const railIcons = page.locator("#student-sidebar svg");
+    await expect(railIcons).toHaveCount(4);
+    for (const railIcon of await railIcons.all()) {
+      const box = (await railIcon.boundingBox())!;
+      expect(box.x + box.width / 2).toBeCloseTo(logo.x + logo.width / 2, 0);
+    }
+    await toggle.click();
+  }
   await name.click();
   await expect(menu).toBeVisible();
   const title = page.getByRole("heading", { name: /On révise quoi/ });

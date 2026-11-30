@@ -26,15 +26,17 @@
   max-width: 100%;
   min-width: 44px;
   min-height: 44px;
-  padding: 0 12px;
+  padding: 0;
+  border: 0;
+  background: transparent;
   cursor: pointer;
   list-style: none;
   border-radius: 6px;
 }
 
-.portal-account summary .icon {
-  width: 24px;
-  height: 24px;
+.portal-account summary:hover .brand-mark,
+.portal-account[open] summary .brand-mark {
+  background: var(--accent);
 }
 
 .portal-account summary::-webkit-details-marker {
@@ -361,8 +363,11 @@
   text-decoration: underline;
 }
 
-/* The student rail starts below the shared header. Its icon column has a fixed width. */
+/* Center the header marks on the same column as the navigation icons. */
 .page:has(.student-sidebar:not([hidden])) {
+  --rail-inset: 8px;
+  --rail-cell: 44px;
+  --brand-mark-size: 32px;
   --rail-icons: 62px;
   --rail-width: 190px;
   display: grid;
@@ -376,7 +381,7 @@
 .page:has(.student-sidebar:not([hidden])) > header {
   grid-column: 1 / -1;
   min-height: 68px;
-  padding: 0 clamp(12px, 3vw, 40px);
+  padding: 0 calc(var(--rail-inset) + (var(--rail-cell) - var(--brand-mark-size)) / 2);
   border-bottom: 1px solid var(--border);
 }
 .page:has(.student-sidebar:not([hidden])) > main {
@@ -394,11 +399,11 @@
   background: var(--background);
   border-inline-end: 1px solid var(--border);
 }
-.student-sidebar-inner { position: sticky; top: 0; padding: 8px; }
+.student-sidebar-inner { position: sticky; top: 0; padding: 8px var(--rail-inset); }
 .student-sidebar nav { display: grid; gap: 3px; }
 .student-sidebar a, #sidebar-toggle {
   display: grid;
-  grid-template-columns: 44px auto;
+  grid-template-columns: var(--rail-cell) auto;
   align-items: center;
   min-height: 44px;
   padding: 0;
@@ -415,7 +420,7 @@
 .student-sidebar .icon { justify-self: center; width: 19px; height: 19px; }
 .student-sidebar a span { padding-inline-start: 6px; }
 .student-sidebar.compact a span { display: none; }
-#sidebar-toggle { width: 44px; margin-bottom: 8px; }
+#sidebar-toggle { width: var(--rail-cell); margin-bottom: 8px; }
 #sidebar-toggle[aria-expanded="false"] path:last-child { transform: translateX(29px) scaleX(-1); }
 .student-sidebar a:hover, #sidebar-toggle:hover { background: var(--accent); }
 .student-sidebar [aria-current="page"] { background: var(--secondary); color: var(--foreground); font-weight: 600; }
@@ -436,8 +441,8 @@
 .student-recent-row strong { font-size: .94rem; }
 .student-more { display: flex; width: fit-content; margin-inline-start: auto; }
 @media (max-width: 700px) {
-  .page:has(.student-sidebar:not([hidden])) { --rail-icons: 54px; --rail-width: var(--rail-icons); }
-  .student-sidebar-inner { padding: 6px 4px; }
+  .page:has(.student-sidebar:not([hidden])) { --rail-icons: 54px; --rail-width: var(--rail-icons); --rail-inset: 4px; }
+  .student-sidebar-inner { padding-block: 6px; }
   .student-sidebar:not(.compact) { width: 188px; box-shadow: 6px 6px 16px #0002; }
   .student-home .student-greeting { font-size: clamp(1rem, calc(8vw - .55rem), 1.38rem); }
   .student-resume, .student-empty { align-items: flex-start; flex-direction: column; }
